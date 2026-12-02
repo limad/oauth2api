@@ -61,6 +61,32 @@ model-aliases:
 
 A change needs a restart (or a new process) to take effect.
 
+### Model combos
+
+`model-combos` (name → 2 to 5 models, aliases allowed) gives one model id that falls back along a chain. The request is
+served by the first member that can take it; when a member cannot, the same client request (a fresh copy of its body)
+is replayed with the next member, on `/v1/chat/completions`, `/v1/responses` and `/v1/messages` (and the Gemini-native
+and Ollama facades that call them). `count_tokens` uses the first member only.
+
+```yaml
+model-combos: {"free-chain": ["gpt-6-luna", "gemini-4-hydrogen-medium", "mistral-medium-latest"]}
+```
+
+- Falls back on: no account available for the member (all paused or none loaded, **no upstream call**), 429, 5xx and
+  network errors after the member's own retries, 401/403, and model refusals recognised in the body (Cursor
+  `*_CHANGEABLE`, Codex "not supported when using Codex with a ChatGPT account", logged as a WARNING: usually a stale
+  pinned client version).
+- Never falls back on request errors (400, 404, 413, 422, context too long, Gemini `empty_output`), nor once anything
+  has been sent to the client (a stream that started stays on its member).
+- The response carries the combo name as `model` (like an alias) and the header `x-oauth2api-served-model: <member>`;
+  each fallback logs one line (`[combo] free-chain: gpt-6-luna 429 rate_limit -> gemini-4-hydrogen-medium`). The stats
+  line keeps the served member as `model`, plus `combo` and `comboTried` (`{model, status, kind}` of skipped members).
+- `/v1/models` lists a combo when one of its members is listed. A combo that is also an alias, contains a combo, or
+  is named like a catalogue model is ignored (logged). `GET /admin/combos` shows, per member, the provider and
+  whether an account could serve it now (`serving` = first such member).
+- Changing provider loses the prompt cache: keep chains homogeneous (same features: images, tools) and use them as a
+  fallback, not for load balancing.
+
 ### Account selection
 
 With several accounts for one provider, `account-strategy` chooses which one serves a request:

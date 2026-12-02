@@ -4,6 +4,7 @@ import path from "path";
 import yaml from "js-yaml";
 import type { AccountStrategy } from "./accounts/manager";
 import type { ProviderId } from "./auth/types";
+import { normalizeCombos } from "./utils/combo";
 
 const STRATEGIES: readonly string[] = ["sticky", "fill-first"];
 const PROVIDER_IDS: readonly string[] = ["anthropic", "codex", "copilot", "cursor", "gemini", "mistral"];
@@ -88,6 +89,9 @@ export interface Config {
   // Extra model ids (alias -> real id): listed on /v1/models next to their target and rewritten on requests.
   // Lets clients that only accept `claude-*` ids use other models (e.g. `claude-gpt-5.5: gpt-5.5`).
   "model-aliases": Record<string, string>;
+  // Combos (name -> 2 to 5 models, aliases allowed): the request falls back to the next model when
+  // one cannot serve it (see src/utils/combo.ts). Empty = feature off.
+  "model-combos": Record<string, string[]>;
   // How accounts of one provider are picked: "sticky" (default, 20-60 min per account) or "fill-first".
   "account-strategy": AccountStrategy;
   // Per-provider override of `account-strategy`, e.g. { codex: "fill-first" }.
@@ -114,6 +118,7 @@ const DEFAULT_RAW: RawConfig = {
   "allowed-ips": [],
   "expose-models": [],
   "model-aliases": {},
+  "model-combos": {},
   "account-strategy": "sticky",
   "account-strategy-by-provider": {},
   "body-limit": "200mb",
@@ -202,6 +207,7 @@ export function loadConfig(configPath?: string): Config {
             .filter(([k, v]) => k && v),
         )
       : {};
+  raw["model-combos"] = normalizeCombos(raw["model-combos"], raw["model-aliases"]);
   if (!STRATEGIES.includes(String(raw["account-strategy"]))) {
     if (raw["account-strategy"] != null && String(raw["account-strategy"]) !== "sticky") {
       console.warn(`account-strategy "${raw["account-strategy"]}" unknown: using sticky`);

@@ -23,6 +23,10 @@ export interface StatsEvent {
   statusCode: number;
   latencyMs: number;
   usage: UsageData | null;
+  /** Combo name the client asked for (`model` is then the member that served it). */
+  combo?: string;
+  /** Combo members skipped before the one that served (or failed last). */
+  comboTried?: { model: string; status: number; kind: string }[];
 }
 
 interface BaseBucket {

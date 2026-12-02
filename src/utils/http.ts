@@ -8,6 +8,7 @@ import {
 } from "../accounts/manager";
 import { ProviderId } from "../auth/types";
 import { Config, isDebugLevel } from "../config";
+import { comboFallbackKind, deferToNextComboMember } from "./combo";
 
 export const MAX_RETRIES = 3;
 export const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
@@ -165,6 +166,9 @@ export function accountUnavailable(
 ): void {
   const { failureKind, retryAfterMs } = result;
   tagStatsFailure(resp, failureKind || "no_account", provider);
+  // Combo: every account of this member is paused (or none is loaded): next member, no upstream call.
+  const status = failureKind ? FAILURE_RESPONSES[failureKind].status : 503;
+  if (deferToNextComboMember(resp, status, failureKind || "no_account")) return;
 
   // No accounts at all for this provider.
   if (!failureKind) {
@@ -178,7 +182,7 @@ export function accountUnavailable(
     return;
   }
 
-  const { status, message } = FAILURE_RESPONSES[failureKind];
+  const { message } = FAILURE_RESPONSES[failureKind];
   if (retryAfterMs && retryAfterMs > 0) {
     resp.setHeader(
       "Retry-After",
@@ -255,6 +259,7 @@ export async function proxyWithRetry(
   let lastStatus = 500;
   let lastErrBody = "";
   let lastRetryAfter: string | null = null;
+  let lastProxyRequestError: string | null = null;
   const refreshedAccounts = new Set<string>();
   const ambiguousAccounts: string[] = [];
 
@@ -342,6 +347,7 @@ export async function proxyWithRetry(
           if (!shouldContinue) return;
           continue;
         }
+        if (deferToNextComboMember(resp, 502, "network")) return;
         resp.status(502).json({ error: { message: "Upstream network error" } });
         return;
       }
@@ -380,6 +386,7 @@ export async function proxyWithRetry(
 
       lastStatus = upstream.status;
       const proxyRequestError = upstream.headers.get(REQUEST_ERROR_HEADER);
+      lastProxyRequestError = proxyRequestError;
       const requestError =
         !!options.requestErrorStatuses?.includes(lastStatus) || !!proxyRequestError;
       tagStatsFailure(
@@ -491,6 +498,10 @@ export async function proxyWithRetry(
   ) {
     return;
   }
+
+  // Combo: a failure another member may not share (quota, outage, account or model refusal).
+  const fallbackKind = comboFallbackKind(lastStatus, lastErrBody, lastProxyRequestError);
+  if (fallbackKind && deferToNextComboMember(resp, lastStatus, fallbackKind)) return;
 
   // Forward upstream Retry-After verbatim — most useful on 429.
   if (lastRetryAfter) resp.setHeader("Retry-After", lastRetryAfter);

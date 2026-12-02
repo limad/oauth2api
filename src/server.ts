@@ -1,4 +1,5 @@
 import { modelAliasMiddleware } from "./utils/model-echo";
+import { ComboTable, dropShadowingCombos, withCombos } from "./utils/combo";
 import { createMistralExtraHandler } from "./handlers/extra-endpoints";
 import express from "express";
 import net from "net";
@@ -90,6 +91,7 @@ export function createServer(
 ): express.Application {
   const app = express();
   const exposeModel = compileModelFilter(config["expose-models"]);
+  const combos: ComboTable = new Map(Object.entries(config["model-combos"] ?? {}));
 
   const isAllowedIp = buildIpAllowList(config["allowed-ips"] ?? []);
   if (isAllowedIp) {
@@ -220,6 +222,8 @@ export function createServer(
             accountEmail: string | null;
             usage: any;
             failureKind: string | null;
+            combo?: string;
+            comboTried?: { model: string; status: number; kind: string }[];
           }
         | undefined;
       if (!ctx) return;
@@ -239,6 +243,7 @@ export function createServer(
         statusCode: override?.statusCode ?? res.statusCode,
         latencyMs: Date.now() - ctx.startedAt,
         usage: ctx.usage,
+        ...(ctx.combo ? { combo: ctx.combo, comboTried: ctx.comboTried ?? [] } : {}),
       });
     };
     res.on("finish", () => recordStats());
@@ -286,11 +291,33 @@ export function createServer(
       const models = await p.listModels();
       providers[p.id] = models.map((m) => ({ ...m, exposed: exposeModel(m.id) }));
     }
+    dropShadowingCombos(
+      combos,
+      Object.values(providers).flatMap((ms) => ms.map((m: any) => m.id)),
+    );
     res.json({
       patterns: config["expose-models"],
       providers,
       generated_at: new Date().toISOString(),
     });
+  });
+
+  // GET /admin/combos — each combo with, per member, its provider and whether an account could
+  // serve it now (paused accounts skipped, no upstream call); `serving` = first such member.
+  app.get("/admin/combos", (_req, res) => {
+    const list = [...combos.entries()].map(([name, members]) => {
+      const rows = members.map((model) => {
+        const p = registry.forModel(model);
+        return {
+          model,
+          provider: p.id,
+          accounts: p.manager.accountCount,
+          available: p.manager.hasAvailableAccount(p.accountFilter?.(model)),
+        };
+      });
+      return { name, members: rows, serving: rows.find((r) => r.available)?.model ?? null };
+    });
+    res.json({ combos: list, generated_at: new Date().toISOString() });
   });
 
   app.get("/admin/accounts", (_req, res) => {
@@ -365,6 +392,7 @@ export function createServer(
     const created = Math.floor(Date.now() / 1000);
     const providers = registry.withAccounts();
     const lists = await Promise.all(providers.map((p) => p.listModels()));
+    dropShadowingCombos(combos, lists.flat().map((m) => m.id));
     const data = lists.flatMap((models) =>
       models.filter((m) => exposeModel(m.id)).map((m) => ({
         ...m,
@@ -378,15 +406,21 @@ export function createServer(
       const t = byId.get(target);
       if (t && !byId.has(alias)) data.push({ ...t, id: alias });
     }
+    // A combo is listed when one of its members is, with that member's metadata.
+    for (const [name, members] of combos) {
+      const t = members.map((m) => byId.get(m)).find(Boolean);
+      if (t && !byId.has(name)) data.push({ ...t, id: name });
+    }
     res.json({ object: "list", data });
   });
 
   // Routes — OpenAI compatible
+  // Combos (model-combos): replayed member by member until one serves; unchanged handlers without combos.
   app.post(
     "/v1/chat/completions",
-    createChatCompletionsHandler(config, registry),
+    withCombos(combos, createChatCompletionsHandler(config, registry)),
   );
-  app.post("/v1/responses", createResponsesHandler(config, registry));
+  app.post("/v1/responses", withCombos(combos, createResponsesHandler(config, registry)));
   app.post(
     "/v1/responses/compact",
     createResponsesCompactHandler(config, registry),
@@ -401,10 +435,10 @@ export function createServer(
   );
 
   // Routes — Anthropic native passthrough
-  app.post("/v1/messages", createMessagesHandler(config, registry));
+  app.post("/v1/messages", withCombos(combos, createMessagesHandler(config, registry)));
   app.post(
     "/v1/messages/count_tokens",
-    createCountTokensHandler(config, registry),
+    withCombos(combos, createCountTokensHandler(config, registry), { firstMemberOnly: true }),
   );
 
   // Routes — Mistral-only (FIM, embeddings, OCR, audio), relayed as is
