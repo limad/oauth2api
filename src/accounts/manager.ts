@@ -489,6 +489,20 @@ export class AccountManager {
     return this.unavailableResult(now);
   }
 
+  /**
+   * Whether getNextAccount would hand out an account now, without changing the rotation
+   * (same filter rule: a filter matching no account is ignored).
+   */
+  hasAvailableAccount(accept?: (email: string) => boolean): boolean {
+    const filter =
+      accept && this.accountOrder.some((e) => accept(e)) ? accept : undefined;
+    const now = Date.now();
+    return this.accountOrder.some(
+      (email) =>
+        this.accounts.get(email)!.cooldownUntil <= now && (!filter || filter(email)),
+    );
+  }
+
   /** All accounts in cooldown: reports the most recoverable one. */
   private unavailableResult(now: number): AccountResult {
     const firstAcct = this.accounts.get(this.accountOrder[0])!;

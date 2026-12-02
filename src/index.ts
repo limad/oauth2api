@@ -235,6 +235,12 @@ async function startServer(): Promise<void> {
     console.log(`  GET  /admin/accounts`);
     if (statsRecorder) console.log(`  GET  /admin/stats`);
     console.log(`  GET  /health`);
+    const combos = Object.entries(config["model-combos"]);
+    if (combos.length > 0) {
+      console.log(
+        `[combo] ${combos.length} combo(s): ${combos.map(([n, m]) => `${n} = ${m.join(" > ")}`).join("; ")}`,
+      );
+    }
   });
 
   process.on("SIGINT", () => {
