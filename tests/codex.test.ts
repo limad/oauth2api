@@ -1091,7 +1091,7 @@ test("reload deduplicates concurrent calls (single disk read)", async () => {
   }
 });
 
-test("reload does NOT remove accounts whose disk file was deleted", async () => {
+test("reload removes accounts whose disk file was deleted (audit B3.3)", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     saveToken(tmpDir, {
@@ -1110,13 +1110,13 @@ test("reload does NOT remove accounts whose disk file was deleted", async () => 
     fs.unlinkSync(path.join(tmpDir, "codex-ghost@example.com.json"));
 
     const stats = await manager.reload();
-    // No "removed" channel — silently kept.
+    // Since 2026-12-03 a deleted file drops the account: keeping it let the
+    // next auto-refresh write the file back (ai_proxy "delete account").
     assert.deepEqual(stats.added, []);
     assert.deepEqual(stats.updated, []);
     assert.deepEqual(stats.unchanged, []);
-    // In-memory account is preserved.
-    assert.equal(manager.accountCount, 1);
-    assert.equal(manager.getSnapshots()[0].email, "ghost@example.com");
+    assert.deepEqual(stats.removed, ["ghost@example.com"]);
+    assert.equal(manager.accountCount, 0);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

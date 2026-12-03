@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { ProviderId, TokenData } from "../auth/types";
-import { saveToken, loadAllTokens } from "../auth/token-storage";
+import fs from "fs";
+import { saveToken, loadAllTokens, tokenFilePath } from "../auth/token-storage";
 import { getDeviceId } from "../utils/common";
 import { RefreshTokenExhaustedError } from "../auth/refresh-errors";
 
@@ -225,6 +226,8 @@ export interface ReloadStats {
   updated: string[];
   /** Existing emails identical to disk — no change. */
   unchanged: string[];
+  /** Emails whose token file was deleted: dropped from memory. */
+  removed: string[];
 }
 
 function buildAvailableAccount(
@@ -295,8 +298,9 @@ export class AccountManager {
    *   - existing email, accessToken changed → token replaced, cooldown +
    *     lastError cleared, stats preserved
    *   - existing email, accessToken identical → unchanged
-   *   - existing in memory but absent on disk → kept (preserves stats; user
-   *     must restart to drop)
+   *   - existing in memory but its token file deleted → dropped (ai_proxy's
+   *     "delete account" removes the file then calls /admin/reload; keeping it
+   *     let the next auto-refresh rewrite the file and bring the account back)
    *
    * Concurrent calls share one in-flight promise. In-flight refreshes are
    * awaited first so a refresh's post-await `acct.token = newToken` cannot
@@ -325,7 +329,7 @@ export class AccountManager {
     }
 
     const tokens = loadAllTokens(this.authDir, this.provider);
-    const stats: ReloadStats = { added: [], updated: [], unchanged: [] };
+    const stats: ReloadStats = { added: [], updated: [], unchanged: [], removed: [] };
 
     for (const token of tokens) {
       if (!token.provider) token.provider = this.provider;
@@ -358,8 +362,24 @@ export class AccountManager {
       stats.updated.push(token.email);
     }
 
+    // Only a missing file drops an account: a file that exists but failed to
+    // parse keeps the in-memory account (no loss on a bad read).
+    const stickyEmail = this.lastUsedIndex >= 0 ? this.accountOrder[this.lastUsedIndex] : null;
+    for (const email of [...this.accountOrder]) {
+      const acct = this.accounts.get(email)!;
+      if (fs.existsSync(tokenFilePath(this.authDir, this.provider, acct.token.email))) continue;
+      this.accounts.delete(email);
+      this.accountOrder.splice(this.accountOrder.indexOf(email), 1);
+      stats.removed.push(email);
+    }
+    if (stats.removed.length) {
+      // Keep the round-robin / sticky cursor on the same account, or reset it.
+      this.lastUsedIndex = stickyEmail ? this.accountOrder.indexOf(stickyEmail) : -1;
+      if (this.lastUsedIndex < 0) this.stickyUntil = 0;
+    }
+
     console.log(
-      `[${this.provider}] reload: +${stats.added.length} added, ${stats.updated.length} updated, ${stats.unchanged.length} unchanged`,
+      `[${this.provider}] reload: +${stats.added.length} added, ${stats.updated.length} updated, ${stats.unchanged.length} unchanged, -${stats.removed.length} removed`,
     );
     return stats;
   }

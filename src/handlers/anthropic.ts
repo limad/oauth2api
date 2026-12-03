@@ -184,8 +184,10 @@ export function createMessagesHandler(
         console.log(JSON.stringify(body, null, 2));
       }
 
-      const model = resolveModel(body.model || "claude-sonnet-4-6");
-      const provider = anthropicView(registry.forModel(model));
+      // Route on the raw id: resolveModel strips `at/`, which must still force Anthropic.
+      const rawModel = body.model || "claude-sonnet-4-6";
+      const model = resolveModel(rawModel);
+      const provider = anthropicView(registry.forModel(rawModel));
       tagStatsModel(resp, model, provider.id);
       // Send the resolved id upstream: aliases ("haiku", "opus", "at/<id>") are
       // only known to us, so passing body.model through raw gives a 404 upstream.
@@ -280,8 +282,10 @@ export function createCountTokensHandler(
   return async (req: Request, resp: ExpressResponse): Promise<void> => {
     try {
       const body = req.body;
-      const model = resolveModel(body?.model || "claude-sonnet-4-6");
-      const provider = anthropicView(registry.forModel(model));
+      // Route on the raw id: resolveModel strips `at/`, which must still force Anthropic.
+      const rawModel = body?.model || "claude-sonnet-4-6";
+      const model = resolveModel(rawModel);
+      const provider = anthropicView(registry.forModel(rawModel));
       tagStatsModel(resp, model, provider.id);
 
       if (!provider.callCountTokens) {
