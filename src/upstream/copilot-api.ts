@@ -125,9 +125,16 @@ export async function callCopilotEmbeddings(options: {
   }
 }
 
+// GitHub's model list changes rarely: one call per /v1/models (and per Ollama
+// /api/tags or Gemini /models) was a GitHub round trip each time.
+const MODELS_TTL_MS = 10 * 60_000;
+const modelsCache = new WeakMap<AccountManager, { at: number; list: Array<{ id: string; owned_by: string }> }>();
+
 export async function listCopilotModels(
   manager: AccountManager,
 ): Promise<Array<{ id: string; owned_by: string }>> {
+  const cached = modelsCache.get(manager);
+  if (cached && Date.now() - cached.at < MODELS_TTL_MS) return cached.list;
   const result = manager.getNextAccount();
   if (!result.account) {
     return FALLBACK_MODELS.map((id) => ({ id, owned_by: "github-copilot" }));
@@ -151,7 +158,9 @@ export async function listCopilotModels(
       .map((m) => m.id)
       .filter(Boolean);
     if (ids.length) {
-      return ids.map((id) => ({ id: `copilot-${id}`, owned_by: "github-copilot" }));
+      const list = ids.map((id) => ({ id: `copilot-${id}`, owned_by: "github-copilot" }));
+      modelsCache.set(manager, { at: Date.now(), list });
+      return list;
     }
   } catch (err: any) {
     console.error(`[copilot] /models failed: ${err?.message || String(err)}`);

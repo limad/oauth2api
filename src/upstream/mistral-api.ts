@@ -383,16 +383,38 @@ export function mistralSpeechBody(body: any): { body: any; openai: boolean; mime
   return { body: out, openai: true, mime };
 }
 
+/**
+ * Locates the value of one text field of a multipart/form-data body. Parts are
+ * split on the boundary (read from the body's first line) and the field is
+ * matched on its Content-Disposition `name`, so a file part named or uploaded
+ * as "model" (`filename="model"`) or the text "name=\"model\"" inside a file
+ * no longer matches.
+ */
+function findMultipartField(body: Buffer, name: string): { start: number; end: number } | null {
+  const firstLineEnd = body.indexOf("\r\n");
+  if (firstLineEnd < 3 || body[0] !== 0x2d || body[1] !== 0x2d) return null;
+  const delimiter = Buffer.from("\r\n" + body.subarray(0, firstLineEnd).toString("latin1"));
+  let partStart = firstLineEnd + 2;
+  while (partStart < body.length) {
+    const headersEnd = body.indexOf("\r\n\r\n", partStart);
+    if (headersEnd < 0) return null;
+    const next = body.indexOf(delimiter, headersEnd + 4);
+    if (next < 0) return null;
+    const headers = body.subarray(partStart, headersEnd).toString("latin1");
+    const disposition = /^content-disposition:(.*)$/im.exec(headers)?.[1] ?? "";
+    const partName = /;\s*name="([^"]*)"/i.exec(disposition)?.[1];
+    if (partName === name && !/;\s*filename\*?=/i.test(disposition)) {
+      return { start: headersEnd + 4, end: next };
+    }
+    partStart = next + delimiter.length + 2; // skip "\r\n" (or "--" on the last one)
+  }
+  return null;
+}
+
 /** Value of one text field of a multipart/form-data body (null when absent). */
 export function multipartField(body: Buffer, name: string): string | null {
-  const marker = Buffer.from(`name="${name}"`);
-  const at = body.indexOf(marker);
-  if (at < 0) return null;
-  const start = body.indexOf("\r\n\r\n", at);
-  if (start < 0) return null;
-  const end = body.indexOf("\r\n--", start + 4);
-  if (end < 0) return null;
-  return body.subarray(start + 4, end).toString("utf8");
+  const at = findMultipartField(body, name);
+  return at ? body.subarray(at.start, at.end).toString("utf8") : null;
 }
 
 /** Same body with one multipart text field replaced (unchanged if absent). */
@@ -401,17 +423,12 @@ export function replaceMultipartField(
   name: string,
   value: string,
 ): Buffer {
-  const marker = Buffer.from(`name="${name}"`);
-  const at = body.indexOf(marker);
-  if (at < 0) return body;
-  const start = body.indexOf("\r\n\r\n", at);
-  if (start < 0) return body;
-  const end = body.indexOf("\r\n--", start + 4);
-  if (end < 0) return body;
+  const at = findMultipartField(body, name);
+  if (!at) return body;
   return Buffer.concat([
-    body.subarray(0, start + 4),
+    body.subarray(0, at.start),
     Buffer.from(value, "utf8"),
-    body.subarray(end),
+    body.subarray(at.end),
   ]);
 }
 
