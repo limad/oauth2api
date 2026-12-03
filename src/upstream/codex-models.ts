@@ -105,30 +105,36 @@ async function fetchUpstream(
   return { models: parsed.models, etag };
 }
 
+/** Upstream model cards (cached, ETag, stale-while-error), or null when none could be had. */
+async function upstreamModels(manager: AccountManager): Promise<UpstreamModel[] | null> {
+  // Cache hit within TTL — return immediately.
+  if (cache && Date.now() - cache.fetchedAt < CACHE_TTL_MS) return cache.models;
+  const fresh = await fetchUpstream(manager);
+  if (fresh) {
+    cache = { fetchedAt: Date.now(), etag: fresh.etag, models: fresh.models };
+    return fresh.models;
+  }
+  // Stale-while-error: prefer slightly-stale cache over fallback if we have one.
+  return cache ? cache.models : null;
+}
+
 export async function listCodexModels(
   manager: AccountManager,
 ): Promise<Array<{ id: string; owned_by: string }>> {
-  // Cache hit within TTL — return immediately.
-  if (cache && Date.now() - cache.fetchedAt < CACHE_TTL_MS) {
-    return cache.models.map((m) => ({ id: m.slug, owned_by: "openai" }));
-  }
-
-  const fresh = await fetchUpstream(manager);
-  if (fresh) {
-    cache = {
-      fetchedAt: Date.now(),
-      etag: fresh.etag,
-      models: fresh.models,
-    };
-    return fresh.models.map((m) => ({ id: m.slug, owned_by: "openai" }));
-  }
-
-  // Stale-while-error: prefer slightly-stale cache over fallback if we have one.
-  if (cache) {
-    return cache.models.map((m) => ({ id: m.slug, owned_by: "openai" }));
-  }
-
+  const models = await upstreamModels(manager);
+  if (models) return models.map((m) => ({ id: m.slug, owned_by: "openai" }));
   return FALLBACK_MODELS.map((id) => ({ id, owned_by: "openai" }));
+}
+
+/**
+ * Full model cards as the Codex backend returns them (context window,
+ * reasoning levels, tools...), for Codex CLI clients that fetch their catalog
+ * from `<base_url>/models?client_version=...`. Fetched with our own
+ * CLIENT_VERSION, so models gated on a newer client are listed too. Null when
+ * no card is available (no account, upstream down and nothing cached).
+ */
+export async function codexClientCatalog(manager: AccountManager): Promise<any[] | null> {
+  return upstreamModels(manager);
 }
 
 /** @internal — test hook to reset the module-level cache between cases. */

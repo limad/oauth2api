@@ -19,6 +19,7 @@ import {
 } from "./handlers/anthropic";
 import { StatsRecorder } from "./stats/recorder";
 import { compileModelFilter } from "./models-filter";
+import { codexClientCatalog } from "./upstream/codex-models";
 import {
   createOllamaRouter,
   INTERNAL_HEADER,
@@ -424,7 +425,7 @@ export function createServer(
   // Rewrite an aliased `model` to its real id before any handler sees it; responses carry the alias back.
   const modelAliases = config["model-aliases"] ?? {};
   app.use(["/v1", "/codex", "/backend-api/codex"], modelAliasMiddleware(modelAliases));
-  app.get("/v1/models", asyncRoute(async (_req, res) => {
+  app.get("/v1/models", asyncRoute(async (req, res) => {
     const created = Math.floor(Date.now() / 1000);
     const providers = registry.withAccounts();
     const lists = await Promise.all(providers.map((p) => p.listModels()));
@@ -447,8 +448,33 @@ export function createServer(
       const t = members.map((m) => byId.get(m)).find(Boolean);
       if (t && !byId.has(name)) data.push({ ...t, id: name });
     }
+    // Codex CLI (custom provider pointed at /v1) reads its catalog from
+    // `models` here, keyed on `client_version`: hand it the Codex backend's
+    // own cards, so context window and reasoning levels are the real ones.
+    if (typeof req.query.client_version === "string") {
+      const cards = await codexCatalog();
+      if (cards) {
+        res.json({ object: "list", data, models: cards });
+        return;
+      }
+    }
     res.json({ object: "list", data });
   }));
+
+  /** Codex cards filtered like /v1/models, plus aliases of a listed card. */
+  async function codexCatalog(): Promise<any[] | null> {
+    const codex = registry.withAccounts().find((p) => p.id === "codex");
+    if (!codex) return null;
+    const upstream = await codexClientCatalog(codex.manager);
+    if (!upstream?.length) return null;
+    const cards = upstream.filter((m: any) => typeof m?.slug === "string" && exposeModel(m.slug));
+    const bySlug = new Map(cards.map((m: any) => [m.slug, m]));
+    for (const [alias, target] of Object.entries(modelAliases)) {
+      const t = bySlug.get(target);
+      if (t && !bySlug.has(alias)) cards.push({ ...t, slug: alias, display_name: alias });
+    }
+    return cards.length ? cards : null;
+  }
 
   // Every POST route below goes through asyncRoute: a rejected handler answers 500
   // instead of stopping the process (Express 4 ignores async rejections).
