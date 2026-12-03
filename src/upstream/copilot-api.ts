@@ -1,4 +1,5 @@
 import { Request } from "express";
+import { makeModelsCache } from "../utils/models-cache";
 import { Config } from "../config";
 import { AccountManager, AvailableAccount } from "../accounts/manager";
 import { withTimeoutSignal } from "../utils/abort";
@@ -128,18 +129,20 @@ export async function callCopilotEmbeddings(options: {
 // GitHub's model list changes rarely: one call per /v1/models (and per Ollama
 // /api/tags or Gemini /models) was a GitHub round trip each time.
 const MODELS_TTL_MS = 10 * 60_000;
-const modelsCache = new WeakMap<AccountManager, { at: number; list: Array<{ id: string; owned_by: string }> }>();
+const modelsCache = makeModelsCache(MODELS_TTL_MS);
+const copilotFallback = () => FALLBACK_MODELS.map((id) => ({ id, owned_by: "github-copilot" }));
 
 export async function listCopilotModels(
   manager: AccountManager,
 ): Promise<Array<{ id: string; owned_by: string }>> {
-  const cached = modelsCache.get(manager);
-  if (cached && Date.now() - cached.at < MODELS_TTL_MS) return cached.list;
-  const result = manager.getNextAccount();
-  if (!result.account) {
-    return FALLBACK_MODELS.map((id) => ({ id, owned_by: "github-copilot" }));
-  }
+  return modelsCache(manager, () => fetchCopilotModels(manager), copilotFallback);
+}
 
+async function fetchCopilotModels(
+  manager: AccountManager,
+): Promise<Array<{ id: string; owned_by: string }> | null> {
+  const result = manager.getNextAccount();
+  if (!result.account) return null;
   try {
     const resp = await fetch(`${BASE_URL}${MODELS_PATH}`, {
       method: "GET",
@@ -157,14 +160,9 @@ export async function listCopilotModels(
       .filter((m) => m.model_picker_enabled !== false && m.policy?.state !== "disabled")
       .map((m) => m.id)
       .filter(Boolean);
-    if (ids.length) {
-      const list = ids.map((id) => ({ id: `copilot-${id}`, owned_by: "github-copilot" }));
-      modelsCache.set(manager, { at: Date.now(), list });
-      return list;
-    }
+    if (ids.length) return ids.map((id) => ({ id: `copilot-${id}`, owned_by: "github-copilot" }));
   } catch (err: any) {
     console.error(`[copilot] /models failed: ${err?.message || String(err)}`);
   }
-
-  return FALLBACK_MODELS.map((id) => ({ id, owned_by: "github-copilot" }));
+  return null;
 }

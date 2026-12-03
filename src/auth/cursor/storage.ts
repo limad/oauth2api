@@ -74,8 +74,9 @@ function readSqliteStorage(storagePath: string): CursorStorageMap {
   );
   for (const table of ["ItemTable", "cursorDiskKV"]) {
     const select = `SELECT key, value FROM ${table} WHERE key IN (${quotedKeys});`;
+    // Absolute path: a relative one starting with `-` would be read as an sqlite3 option.
     try {
-      const output = execFileSync("sqlite3", ["-json", storagePath, select], {
+      const output = execFileSync("sqlite3", ["-json", path.resolve(storagePath), select], {
         encoding: "utf-8",
         stdio: ["ignore", "pipe", "pipe"],
         timeout: 10_000,

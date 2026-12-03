@@ -9,7 +9,7 @@ import {
   googleError,
   makeGeminiStreamConverter,
 } from "../upstream/gemini-native";
-import { INTERNAL_HEADER, INTERNAL_SECRET } from "./ollama";
+import { INTERNAL_HEADER, CLIENT_IP_HEADER, INTERNAL_SECRET } from "./ollama";
 
 // Gemini API facade (/v1beta/models/<model>:generateContent ...), translated
 // onto our own /v1/messages over the socket the client connected on (same
@@ -27,6 +27,7 @@ function internalHeaders(req: Request): Record<string, string> {
     "anthropic-version": "2023-06-01",
     authorization: `Bearer ${extractApiKey(req.headers)}`,
     [INTERNAL_HEADER]: INTERNAL_SECRET,
+    [CLIENT_IP_HEADER]: req.ip || req.socket.remoteAddress || "unknown",
     ...(typeof req.headers["user-agent"] === "string" ? { "user-agent": req.headers["user-agent"] } : {}),
   };
 }

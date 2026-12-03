@@ -161,6 +161,16 @@ const TERMINAL_EVENTS = new Set([
   "message_stop", // Anthropic Messages (Claude, and adapters emitting it)
 ]);
 
+/** Anthropic Messages, OpenAI Responses or Chat Completions chunk: these end with a terminal event. */
+function isFramedProtocol(event: string, data: any): boolean {
+  const type = String(data?.type || event || "");
+  return (
+    type === "message_start" ||
+    type.startsWith("response.") ||
+    data?.object === "chat.completion.chunk"
+  );
+}
+
 function isTerminalSSE(event: string, payload: string): boolean {
   // `[DONE]` is the Chat Completions end marker (Copilot, Mistral, Cursor).
   return payload === "[DONE]" || TERMINAL_EVENTS.has(event);
@@ -195,6 +205,8 @@ export async function handleStreamingResponse(
 
   let buffer = "";
   let currentEvent = "";
+  // Set once the stream is recognised as a protocol that has a terminal event.
+  let framed = false;
   let clientDisconnected = false;
   let completed = false;
   // Set once a terminal upstream event has been relayed: the answer is
@@ -246,7 +258,10 @@ export async function handleStreamingResponse(
         if (clientDisconnected) break;
         const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
 
-        if (line.startsWith("event:")) {
+        if (line === "") {
+          // A blank line ends the SSE event: its name does not carry over.
+          currentEvent = "";
+        } else if (line.startsWith("event:")) {
           currentEvent = line.slice(6).trim();
         } else if (line.startsWith("data:")) {
           const payload = line.slice(5).trim();
@@ -257,6 +272,7 @@ export async function handleStreamingResponse(
           } catch {
             data = undefined; // `[DONE]` or a foreign line
           }
+          if (data !== undefined && !framed) framed = isFramedProtocol(currentEvent, data);
           if (data !== undefined) {
             try {
               extractUsageFromSSE(currentEvent, data, usage);
@@ -279,7 +295,10 @@ export async function handleStreamingResponse(
         }
       }
     }
-    completed = terminal || !clientDisconnected;
+    // Anthropic, Responses and Chat streams always end with a terminal event:
+    // an EOF before it is a cut answer, not a success. Other formats have no
+    // such marker, so a clean EOF still counts as complete.
+    completed = terminal || (!clientDisconnected && !framed);
   } catch (err) {
     if (!clientDisconnected) console.error("Stream error:", err);
   } finally {

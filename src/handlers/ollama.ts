@@ -9,6 +9,8 @@ import { extractApiKey } from "../utils/common";
 
 export const INTERNAL_SECRET = randomBytes(16).toString("hex");
 export const INTERNAL_HEADER = "x-oauth2api-internal";
+/** Real client IP carried by a facade's internal call (trusted only with INTERNAL_SECRET). */
+export const CLIENT_IP_HEADER = "x-oauth2api-client-ip";
 
 const OLLAMA_VERSION = "0.6.0";
 
@@ -38,6 +40,8 @@ function internalHeaders(req: Request): Record<string, string> {
     "content-type": "application/json",
     authorization: `Bearer ${extractApiKey(req.headers)}`,
     [INTERNAL_HEADER]: INTERNAL_SECRET,
+    [CLIENT_IP_HEADER]: req.ip || req.socket.remoteAddress || "unknown",
+    ...(typeof req.headers["user-agent"] === "string" ? { "user-agent": req.headers["user-agent"] } : {}),
   };
 }
 
@@ -265,6 +269,7 @@ async function run(
         buf = buf.slice(nl + 1);
       }
     }
+    buf += decoder.decode(); // flush a multi-byte character split at the very end
     if (buf.trim()) handleLine(buf.trim());
   } catch {
     res.end();

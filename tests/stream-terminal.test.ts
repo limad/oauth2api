@@ -271,15 +271,39 @@ test("Le client qui coupe avant la fin reste un abandon sans usage", async () =>
   assert.equal(resp.locals.stats.usage, null);
 });
 
-test("Un amont qui ferme sans événement terminal se termine comme avant", async () => {
+test("Un amont Responses qui ferme sans événement terminal est une coupure (audit codex M5)", async () => {
   const { upstream } = makeUpstream(
     [sse("response.output_text.delta", { delta: "x" })],
     true,
   );
   const resp = makeClient();
   const result = await withTimeout(handleStreamingResponse(upstream, resp));
+  assert.equal(result.completed, false, "EOF sans response.completed : pas un succès");
+  assert.equal(resp.ended, true, "la réponse client est quand même fermée");
+  assert.equal(resp.locals.stats.usage, null, "usage non attribué");
+});
+
+test("Un flux sans protocole à événement terminal reste complet à l'EOF", async () => {
+  const { upstream } = makeUpstream(["data: {\"foo\":1}\n\n"], true);
+  const resp = makeClient();
+  const result = await withTimeout(handleStreamingResponse(upstream, resp));
   assert.equal(result.completed, true);
   assert.equal(resp.ended, true);
+});
+
+test("Une ligne vide remet à zéro le nom d'événement SSE (audit codex M5)", async () => {
+  // `event: message_stop` sans data puis un data anonyme : ce data n'est pas un message_stop.
+  const { upstream } = makeUpstream(
+    [
+      sse("message_start", { type: "message_start", message: { usage: { input_tokens: 3 } } }),
+      "event: message_stop\n\n",
+      'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}\n\n',
+    ],
+    true,
+  );
+  const resp = makeClient();
+  const result = await withTimeout(handleStreamingResponse(upstream, resp));
+  assert.equal(result.completed, false);
 });
 
 // ───────────────── 2. tool arguments only in `.done` ─────────────────

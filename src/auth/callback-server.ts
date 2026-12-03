@@ -16,6 +16,8 @@ export interface CallbackOptions {
   port?: number;
   timeoutMs?: number;
   callbackPath?: string;
+  /** When set, a callback carrying another state is answered 400 and ignored. */
+  expectedState?: string;
 }
 
 export function waitForCallback(
@@ -30,6 +32,12 @@ export function waitForCallback(
       const url = new URL(req.url || "/", `http://localhost:${port}`);
 
       if (url.pathname === callbackPath) {
+        // A stray request (other tab, local scan) must not end the login in progress.
+        if (opts.expectedState && url.searchParams.get("state") !== opts.expectedState) {
+          res.writeHead(400, { "Content-Type": "text/plain" });
+          res.end("State mismatch");
+          return; // don't consume the one-shot flow
+        }
         const error = url.searchParams.get("error");
         if (error) {
           res.writeHead(400, { "Content-Type": "text/plain" });
@@ -71,6 +79,16 @@ export function waitForCallback(
       clearTimeout(timer);
       server.close();
     }
+
+    // EADDRINUSE and other listen errors: fail the login instead of an uncaught error.
+    server.on("error", (err: any) => {
+      clearTimeout(timer);
+      reject(
+        err?.code === "EADDRINUSE"
+          ? new Error(`OAuth callback port ${port} is already in use`)
+          : err,
+      );
+    });
 
     server.listen(port, "127.0.0.1", () => {
       console.log(

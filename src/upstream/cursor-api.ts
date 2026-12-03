@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { makeModelsCache } from "../utils/models-cache";
 import { Request } from "express";
 import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
 import { AccountManager, AvailableAccount } from "../accounts/manager";
@@ -816,14 +817,24 @@ export async function callCursorResponses(
   return deltasToSse(replay(), publicModel, format);
 }
 
+// The catalog changes rarely: one AvailableModels call per /v1/models (and
+// per Ollama /api/tags or Gemini /models) was a Cursor round trip each time.
+const cursorModelsCache = makeModelsCache(10 * 60_000);
+const cursorFallback = () => FALLBACK_MODELS.map((id) => ({ id, owned_by: "cursor" }));
+
 export async function listCursorModels(
   manager: AccountManager,
   config?: Config,
 ): Promise<Array<{ id: string; owned_by: string }>> {
+  return cursorModelsCache(manager, () => fetchCursorModels(manager, config), cursorFallback);
+}
+
+async function fetchCursorModels(
+  manager: AccountManager,
+  config?: Config,
+): Promise<Array<{ id: string; owned_by: string }> | null> {
   const result = manager.getNextAccount();
-  if (!result.account) {
-    return FALLBACK_MODELS.map((id) => ({ id, owned_by: "cursor" }));
-  }
+  if (!result.account) return null;
   const cfg =
     config ||
     ({
@@ -850,7 +861,7 @@ export async function listCursorModels(
   } catch (err: any) {
     console.error(`[cursor] AvailableModels failed: ${err?.message || String(err)}`);
   }
-  return FALLBACK_MODELS.map((id) => ({ id, owned_by: "cursor" }));
+  return null;
 }
 
 /**

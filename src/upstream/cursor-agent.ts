@@ -572,7 +572,11 @@ export async function resolveAgentModel(
       `[cursor] GetUsableModels failed: ${err?.message || String(err)}`,
     );
   }
-  modelCache.set(key, { at: Date.now(), auto });
+  // Keyed by token hash: each refreshed token adds a key, so expired entries
+  // are dropped here instead of piling up for the life of the daemon.
+  const now = Date.now();
+  for (const [k, v] of modelCache) if (now - v.at >= MODEL_CACHE_MS) modelCache.delete(k);
+  modelCache.set(key, { at: now, auto });
   return auto || model;
 }
 
