@@ -243,7 +243,9 @@ async function startServer(): Promise<void> {
     }
   });
 
-  process.on("SIGINT", () => {
+  // SIGTERM is what Jeedom's ai_proxy sends to stop the daemon: same clean shutdown
+  // as SIGINT (stats flushed), it used to exit without it.
+  const shutdown = () => {
     for (const p of registry.all()) {
       p.manager.stopAutoRefresh();
       p.manager.stopStatsLogger();
@@ -255,7 +257,9 @@ async function startServer(): Promise<void> {
       return;
     }
     process.exit(0);
-  });
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
 }
 
 function assertSupportedNodeVersion(): void {

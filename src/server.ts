@@ -53,6 +53,11 @@ const cleanupTimer = setInterval(
 );
 cleanupTimer.unref();
 
+// Gemini clients may pass the API key as ?key=: never write it to the logs.
+export function logUrl(url: string): string {
+  return url.replace(/([?&]key=)[^&]*/gi, "$1***");
+}
+
 // Build an IP allow-list matcher from entries like "192.168.1.50",
 // "192.168.1.0/24" or "fd00::/8". Returns null when the list is empty (open).
 export function buildIpAllowList(
@@ -67,8 +72,17 @@ export function buildIpAllowList(
       console.error(`[allowed-ips] ignoring invalid entry: ${e}`);
       continue;
     }
-    if (prefix === undefined) list.addAddress(addr, family);
-    else list.addSubnet(addr, parseInt(prefix, 10), family);
+    if (prefix === undefined) {
+      list.addAddress(addr, family);
+      continue;
+    }
+    // A typo in the prefix (/33, /abc, trailing /) used to throw and stop the daemon.
+    const bits = /^\d{1,3}$/.test(prefix) ? Number(prefix) : NaN;
+    if (!(bits >= 0 && bits <= (family === "ipv4" ? 32 : 128))) {
+      console.error(`[allowed-ips] ignoring invalid entry: ${e}`);
+      continue;
+    }
+    list.addSubnet(addr, bits, family);
   }
   const norm = (ip: string) => ip.replace(/^::ffff:/i, "");
   const check = (ip: string) => {
@@ -102,7 +116,7 @@ export function createServer(
         next();
         return;
       }
-      console.error(`[allowed-ips] refused ${ip} ${req.method} ${req.originalUrl}`);
+      console.error(`[allowed-ips] refused ${ip} ${req.method} ${logUrl(req.originalUrl)}`);
       res.status(403).json({ error: { message: "Forbidden" } });
     });
   }
@@ -114,10 +128,10 @@ export function createServer(
   if (isDebugLevel(config.debug, "verbose")) {
     app.use((req, res, next) => {
       const startedAt = Date.now();
-      console.error(`[debug] ${req.method} ${req.originalUrl} started`);
+      console.error(`[debug] ${req.method} ${logUrl(req.originalUrl)} started`);
       res.on("finish", () => {
         console.error(
-          `[debug] ${req.method} ${req.originalUrl} -> ${res.statusCode} in ${Date.now() - startedAt}ms`,
+          `[debug] ${req.method} ${logUrl(req.originalUrl)} -> ${res.statusCode} in ${Date.now() - startedAt}ms`,
         );
       });
       next();

@@ -160,7 +160,8 @@ export function createGeminiNativeRouter(): express.Router {
       }
       await generate(req, res, model, m[2] === "streamGenerateContent");
     } catch (err: any) {
-      sendError(res, 500, err?.message || String(err));
+      console.error(`[gemini-native] ${req.path}: ${err?.message || String(err)}`);
+      sendError(res, 500, "Internal server error");
     }
   }));
 

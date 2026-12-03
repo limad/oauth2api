@@ -1,4 +1,5 @@
 import fs from "fs";
+import { PROVIDER_IDS } from "../config";
 import path from "path";
 import type { StatsEvent } from "./recorder";
 
@@ -19,8 +20,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+// Every provider: lines of the others (gemini, copilot, mistral) were dropped at replay,
+// so their history vanished from /admin/stats at each restart.
 function isProvider(value: unknown): boolean {
-  return value === "anthropic" || value === "codex" || value === "cursor";
+  return typeof value === "string" && PROVIDER_IDS.includes(value);
 }
 
 function isNullableString(value: unknown): boolean {

@@ -7,7 +7,7 @@ import type { ProviderId } from "./auth/types";
 import { normalizeCombos } from "./utils/combo";
 
 const STRATEGIES: readonly string[] = ["sticky", "fill-first"];
-const PROVIDER_IDS: readonly string[] = ["anthropic", "codex", "copilot", "cursor", "gemini", "mistral"];
+export const PROVIDER_IDS: readonly string[] = ["anthropic", "codex", "copilot", "cursor", "gemini", "mistral"];
 
 /**
  * Cloaking configuration for request fingerprinting.
@@ -187,7 +187,8 @@ export function loadConfig(configPath?: string): Config {
     raw = { ...DEFAULT_RAW };
   } else {
     const content = fs.readFileSync(filePath, "utf-8");
-    const parsed = yaml.load(content) as Partial<RawConfig>;
+    // An empty or comments-only file loads as undefined/null: treat it as {}.
+    const parsed = (yaml.load(content) || {}) as Partial<RawConfig>;
     raw = {
       ...DEFAULT_RAW,
       ...parsed,
