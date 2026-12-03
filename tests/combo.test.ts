@@ -124,7 +124,7 @@ async function withHarness(
   run: (h: Harness) => Promise<void>,
   opts: { firstMemberOnly?: boolean; combos?: ComboTable } = {},
 ): Promise<void> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-combo-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-combo-"));
   const managers = Object.fromEntries(MODELS.map((m) => [m, makeManager(dir, m)]));
   const h: Harness = { url: "", calls: [], seen: [], stats: [], logs: [], managers };
   const combos: ComboTable = opts.combos ?? new Map([["chain", ["m1", "m2", "m3"]]]);

@@ -45,7 +45,7 @@ function makeConfig(): Config {
   return {
     host: "127.0.0.1",
     port: 0,
-    "auth-dir": "/tmp/auth2api-test",
+    "auth-dir": "/tmp/oauth2api-test",
     "api-keys": new Set(["test-key"]),
     "body-limit": "200mb",
     cloaking: {
@@ -123,7 +123,7 @@ test("cursor local storage import maps tokens and metadata", () => {
 });
 
 test("cursor import can read JSON storage snapshots", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-cursor-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-cursor-"));
   try {
     const storagePath = path.join(tmpDir, "cursor-state.json");
     fs.writeFileSync(
@@ -145,8 +145,8 @@ test("cursor import can read JSON storage snapshots", () => {
   }
 });
 
-test("cursor tokens round-trip through auth2api token storage", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-cursor-"));
+test("cursor tokens round-trip through oauth2api token storage", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-cursor-"));
   try {
     saveToken(tmpDir, {
       accessToken: "access",
@@ -172,7 +172,7 @@ test("cursor tokens round-trip through auth2api token storage", () => {
 });
 
 test("registry routes explicit cursor prefixes regardless of which providers are logged in", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-cursor-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-cursor-"));
   try {
     const registry = buildRegistry(tmpDir);
     assert.equal(registry.forModel("cursor-premium").id, "cursor");
@@ -185,7 +185,7 @@ test("registry routes explicit cursor prefixes regardless of which providers are
 });
 
 test("registry exclusive-cursor mode: bare model names route to cursor when only cursor has accounts", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-cursor-only-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-cursor-only-"));
   try {
     saveToken(tmpDir, {
       accessToken: "access",
@@ -218,7 +218,7 @@ test("registry exclusive-cursor mode: bare model names route to cursor when only
 });
 
 test("registry preserves multi-provider routing when more than one provider has accounts", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-multi-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-multi-"));
   try {
     saveToken(tmpDir, {
       accessToken: "cursor-tok",

@@ -580,9 +580,9 @@ test("isDebugLevel returns correct values", () => {
 });
 
 test("resolveAuthDir expands tilde", () => {
-  const result = resolveAuthDir("~/.auth2api");
+  const result = resolveAuthDir("~/.oauth2api-other");
   assert.ok(!result.startsWith("~"));
-  assert.ok(result.endsWith(".auth2api"));
+  assert.ok(result.endsWith(".oauth2api-other"));
 });
 
 test("resolveAuthDir resolves relative paths", () => {
@@ -602,7 +602,7 @@ test("loadConfig uses defaults when file missing", () => {
 test("loadConfig normalizes debug mode", () => {
   const configPath = path.join(
     os.tmpdir(),
-    `auth2api-debug-test-${Date.now()}.yaml`,
+    `oauth2api-debug-test-${Date.now()}.yaml`,
   );
   fs.writeFileSync(configPath, 'api-keys:\n  - "sk-test"\ndebug: true\n');
   try {
@@ -1360,7 +1360,7 @@ test("StatsRecorder skips byAccount when provider/email missing", () => {
 });
 
 test("createServer stats endpoint records mounted route prefix", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-stats-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-stats-"));
   const recorder = new StatsRecorder();
   recorder.start(tmp);
   const app = createServer(
@@ -1400,7 +1400,7 @@ test("createServer stats endpoint records mounted route prefix", async () => {
 });
 
 test("createServer stats records client disconnects on close", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-stats-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-stats-"));
   const recorder = new StatsRecorder();
   recorder.start(tmp);
   const app = createServer(
@@ -1464,7 +1464,7 @@ test("createServer stats records client disconnects on close", async () => {
 });
 
 test("StatsRecorder persists to JSONL and replays on restart", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-stats-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-stats-"));
   try {
     const recorder = new StatsRecorder();
     recorder.start(tmp);
@@ -1510,7 +1510,7 @@ test("StatsRecorder persists to JSONL and replays on restart", async () => {
 });
 
 test("replayStatsEvents skips corrupted lines", () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-stats-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-stats-"));
   try {
     const file = path.join(tmp, "stats.jsonl");
     const valid = JSON.stringify(makeStatsEvent());
@@ -1531,7 +1531,7 @@ test("replayStatsEvents skips corrupted lines", () => {
 });
 
 test("StatsRecorder replay ignores partial schema rows without polluting aggregates", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-stats-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-stats-"));
   try {
     fs.writeFileSync(statsFilePath(tmp), '{"endpoint":"x"}\n');
     const recorder = new StatsRecorder();

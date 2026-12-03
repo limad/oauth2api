@@ -291,7 +291,7 @@ export async function callGeminiMessages(
       JSON.stringify({
         error: {
           message:
-            "Gemini account is missing its Code Assist project id — re-run login (auth2api --login --provider=gemini).",
+            "Gemini account is missing its Code Assist project id — re-run login (oauth2api --login --provider=gemini).",
           type: "account_not_onboarded",
         },
       }),

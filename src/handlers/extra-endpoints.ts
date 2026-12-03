@@ -1,7 +1,7 @@
 import { Request, Response as ExpressResponse } from "express";
 import { Config } from "../config";
 import { ProviderRegistry } from "../providers/registry";
-import { proxyWithRetry } from "../utils/http";
+import { proxyWithRetry, profileHeader } from "../utils/http";
 import { tagStatsModel, tagStatsUsage } from "../stats/recorder";
 import { extractUsage, UsageData } from "../accounts/manager";
 import { handleStreamingResponse } from "../upstream/streaming";
@@ -119,7 +119,7 @@ export function createMistralExtraHandler(
       await proxyWithRetry(`${kind}(${provider.id})`, resp, config, {
         manager: provider.manager,
         requestErrorStatuses: provider.requestErrorStatuses,
-        profile: req.header("x-auth2api-profile") || undefined,
+        profile: profileHeader(req),
         upstream: (account, signal) =>
           provider.id === "copilot"
             ? callCopilotEmbeddings({ body, account, config, signal })

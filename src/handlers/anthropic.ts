@@ -2,7 +2,7 @@ import { Request, Response as ExpressResponse } from "express";
 import { Config, isDebugLevel } from "../config";
 import { extractUsage } from "../accounts/manager";
 import { ProviderRegistry, anthropicView } from "../providers/registry";
-import { proxyWithRetry } from "../utils/http";
+import { proxyWithRetry, profileHeader } from "../utils/http";
 import { resolveModel } from "../upstream/translator";
 import { handleStreamingResponse } from "../upstream/streaming";
 import { normalizeCodexResponsesBody } from "../upstream/codex-api";
@@ -62,7 +62,7 @@ async function proxyCodexMessages(args: {
   await proxyWithRetry("Messages(codex)", resp, config, {
     manager: provider.manager,
     accountFilter: provider.accountFilter?.(model),
-    profile: req.header("x-auth2api-profile") || undefined,
+    profile: profileHeader(req),
     upstream: (account, signal) =>
       provider.callMessages({
         body: responsesBody,
@@ -228,7 +228,7 @@ export function createMessagesHandler(
       await proxyWithRetry("Messages", resp, config, {
         manager: provider.manager,
         accountFilter: provider.accountFilter?.(model),
-        profile: req.header("x-auth2api-profile") || undefined,
+        profile: profileHeader(req),
         upstream: (account, signal) => {
           const cloaked =
             provider.applyCloaking?.({
@@ -296,7 +296,7 @@ export function createCountTokensHandler(
       await proxyWithRetry("CountTokens", resp, config, {
         manager: provider.manager,
         accountFilter: provider.accountFilter?.(model),
-        profile: req.header("x-auth2api-profile") || undefined,
+        profile: profileHeader(req),
         upstream: (account, signal) =>
           callCountTokens({ request: req, account, config, signal }),
         success: async (upstream, account) => {

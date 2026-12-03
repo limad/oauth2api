@@ -30,7 +30,7 @@ import { Config } from "../src/config";
 const config = {
   host: "127.0.0.1",
   port: 0,
-  "auth-dir": "/tmp/auth2api-test",
+  "auth-dir": "/tmp/oauth2api-test",
   "api-keys": new Set(["k"]),
   "body-limit": "1mb",
   cloaking: { cursor: { "client-version": "cli-test" } },

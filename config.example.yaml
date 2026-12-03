@@ -2,7 +2,7 @@ host: ""
 port: 8317
 
 # Directory to store OAuth tokens
-auth-dir: "~/.auth2api"
+auth-dir: "~/.oauth2api"
 
 # API keys for client authentication (clients use these to access this proxy)
 api-keys:
@@ -47,7 +47,7 @@ prompt-cache:
 # verbose = errors + per-request access logs
 debug: "off"
 
-# Request fingerprinting — controls how auth2api mimics Claude Code CLI
+# Request fingerprinting — controls how oauth2api mimics Claude Code CLI
 # These settings affect the User-Agent, billing header, and fingerprint
 cloaking:
   # CLI version to impersonate (default: the runtime's, 2.1.280 in 0.9.29).

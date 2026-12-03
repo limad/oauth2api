@@ -17,7 +17,7 @@ function withManager(
   emails: string[],
   fn: (m: AccountManager) => Promise<void> | void,
 ): Promise<void> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-strategy-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-strategy-"));
   const m = new AccountManager(dir, {
     provider,
     refresh: async (): Promise<TokenData> => {
@@ -198,7 +198,7 @@ test("proxyWithRetry: Codex accounts paused until reset, next request goes strai
 // ── config ───────────────────────────────────────────────
 
 test("loadConfig: account-strategy and per-provider overrides, invalid entries dropped", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-cfg-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-cfg-"));
   try {
     const f = path.join(dir, "c.yaml");
     fs.writeFileSync(

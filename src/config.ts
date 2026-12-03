@@ -11,7 +11,7 @@ const PROVIDER_IDS: readonly string[] = ["anthropic", "codex", "copilot", "curso
 
 /**
  * Cloaking configuration for request fingerprinting.
- * Controls how auth2api mimics Claude Code CLI's request signature.
+ * Controls how oauth2api mimics Claude Code CLI's request signature.
  */
 export interface CloakingConfig {
   /** CLI version to impersonate in User-Agent and fingerprint (default: 2.1.321) */
@@ -113,7 +113,7 @@ interface RawConfig extends Omit<Config, "api-keys"> {
 const DEFAULT_RAW: RawConfig = {
   host: "",
   port: 8317,
-  "auth-dir": "~/.auth2api",
+  "auth-dir": "~/.oauth2api",
   "api-keys": [],
   "allowed-ips": [],
   "expose-models": [],
@@ -157,11 +157,21 @@ export function isDebugLevel(
   return debug === level;
 }
 
+const DEFAULT_AUTH_DIR = "~/.oauth2api";
+const LEGACY_AUTH_DIR = "~/.auth2api";
+
 export function resolveAuthDir(dir: string): string {
-  if (dir.startsWith("~")) {
-    return path.join(process.env.HOME || "/root", dir.slice(1));
+  const expand = (d: string) =>
+    d.startsWith("~") ? path.join(process.env.HOME || "/root", d.slice(1)) : path.resolve(d);
+  // The default directory was ~/.auth2api before the rename: keep using it when
+  // it holds the accounts and the new one does not exist yet.
+  if (dir === DEFAULT_AUTH_DIR) {
+    const current = expand(DEFAULT_AUTH_DIR);
+    const legacy = expand(LEGACY_AUTH_DIR);
+    if (!fs.existsSync(current) && fs.existsSync(legacy)) return legacy;
+    return current;
   }
-  return path.resolve(dir);
+  return expand(dir);
 }
 
 export function generateApiKey(): string {

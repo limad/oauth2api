@@ -136,7 +136,7 @@ test("stream: normal STOP with no output stays a 200 (empty answer is not abnorm
 // ── proxyWithRetry: request error header, TOS_VIOLATION ──
 
 function withManager(emails: string[], fn: (m: AccountManager) => Promise<void>): Promise<void> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-sync15b-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-sync15b-"));
   const m = new AccountManager(dir, {
     provider: "gemini",
     refresh: async (): Promise<TokenData> => {

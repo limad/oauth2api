@@ -41,7 +41,7 @@ function makeConfig(
   return {
     host: "127.0.0.1",
     port: 0,
-    "auth-dir": "/tmp/auth2api-test",
+    "auth-dir": "/tmp/oauth2api-test",
     "api-keys": new Set(["test-key"]),
     "body-limit": "200mb",
     cloaking: { "cli-version": "2.1.88", entrypoint: "cli", cursor },

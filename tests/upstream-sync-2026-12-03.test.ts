@@ -12,7 +12,11 @@ import {
 } from "../src/upstream/translator";
 import { anthropicToGeminiContents, resolveGeminiModel } from "../src/upstream/gemini-translator";
 import { callGeminiMessages, isGoogleInputTokenExceeded } from "../src/upstream/gemini-api";
-import { REQUEST_ERROR_HEADER } from "../src/utils/http";
+import { REQUEST_ERROR_HEADER, profileHeader } from "../src/utils/http";
+import { resolveAuthDir } from "../src/config";
+import fs from "fs";
+import os from "os";
+import path from "path";
 
 const parse = (chunk: string): any => JSON.parse(chunk.replace(/^data: /, "").trim());
 const event = (chunk: string): any => JSON.parse(chunk.split("\n").find((l) => l.startsWith("data: "))!.slice(6));
@@ -289,4 +293,30 @@ test("gemini aliases: gemini-4-neon and gemini-4-carbon -> -medium", () => {
   assert.equal(resolveGeminiModel("gemini-4-neon"), "gemini-4-neon-medium");
   assert.equal(resolveGeminiModel("gemini-4-carbon"), "gemini-4-carbon-medium");
   assert.equal(resolveGeminiModel("gemini-4-neon-high"), "gemini-4-neon-high");
+});
+
+// ── Rename auth2api -> oauth2api, with compatibility ──
+
+test("rename: x-oauth2api-profile read first, former x-auth2api-profile still honoured", () => {
+  const req = (h: Record<string, string>) => ({ header: (n: string) => h[n.toLowerCase()] });
+  assert.equal(profileHeader(req({ "x-oauth2api-profile": "a" })), "a");
+  assert.equal(profileHeader(req({ "x-auth2api-profile": "b" })), "b");
+  assert.equal(profileHeader(req({ "x-oauth2api-profile": "a", "x-auth2api-profile": "b" })), "a");
+  assert.equal(profileHeader(req({})), undefined);
+});
+
+test("rename: default ~/.oauth2api falls back to an existing ~/.auth2api only", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-home-"));
+  const saved = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    assert.equal(resolveAuthDir("~/.oauth2api"), path.join(home, ".oauth2api"));
+    fs.mkdirSync(path.join(home, ".auth2api"));
+    assert.equal(resolveAuthDir("~/.oauth2api"), path.join(home, ".auth2api"));
+    fs.mkdirSync(path.join(home, ".oauth2api"));
+    assert.equal(resolveAuthDir("~/.oauth2api"), path.join(home, ".oauth2api"));
+  } finally {
+    process.env.HOME = saved;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
