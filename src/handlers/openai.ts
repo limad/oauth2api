@@ -534,8 +534,10 @@ export function createChatCompletionsHandler(
       }
 
       const stream = !!body.stream;
-      const model = resolveModel(body.model || "claude-sonnet-4-6");
-      const provider = registry.forModel(model);
+      // Route on the raw id: resolveModel strips `at/`, which must still force Anthropic.
+      const rawModel = body.model || "claude-sonnet-4-6";
+      const model = resolveModel(rawModel);
+      const provider = registry.forModel(rawModel);
       tagStatsModel(resp, model, provider.id);
 
       // Cursor's wire protocol is closer to the OpenAI Responses API than to
@@ -699,8 +701,10 @@ export function createResponsesHandler(
         return;
       }
 
-      const model = resolveModel(body.model || "claude-sonnet-4-6");
-      const provider = anthropicView(registry.forModel(model));
+      // Route on the raw id: resolveModel strips `at/`, which must still force Anthropic.
+      const rawModel = body.model || "claude-sonnet-4-6";
+      const model = resolveModel(rawModel);
+      const provider = anthropicView(registry.forModel(rawModel));
       tagStatsModel(resp, model, provider.id);
 
       // The client-requested streaming intent is captured BEFORE we
@@ -846,8 +850,10 @@ export function createResponsesCompactHandler(
   return async (req: Request, resp: ExpressResponse): Promise<void> => {
     try {
       const body = req.body || {};
-      const model = resolveModel(body.model || "gpt-5-codex");
-      const provider = registry.forModel(model);
+      // Route on the raw id: resolveModel strips `at/`, which must still force Anthropic.
+      const rawModel = body.model || "gpt-5-codex";
+      const model = resolveModel(rawModel);
+      const provider = registry.forModel(rawModel);
       tagStatsModel(resp, model, provider.id);
 
       if (provider.id !== "codex") {

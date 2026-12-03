@@ -85,14 +85,15 @@ export function storageToToken(storage: TokenStorage): TokenData {
   };
 }
 
+/** Path of an account's token file (same naming as saveToken). */
+export function tokenFilePath(authDir: string, provider: ProviderId | undefined, email: string): string {
+  const sanitized = email.replace(/[^a-zA-Z0-9@._-]/g, "_").replace(/\.\./g, "_");
+  return path.join(authDir, `${FILENAME_PREFIX[provider ?? "anthropic"]}-${sanitized}.json`);
+}
+
 export function saveToken(authDir: string, data: TokenData): void {
   fs.mkdirSync(authDir, { recursive: true, mode: 0o700 });
-  const sanitized = data.email
-    .replace(/[^a-zA-Z0-9@._-]/g, "_")
-    .replace(/\.\./g, "_");
-  const prefix = FILENAME_PREFIX[data.provider ?? "anthropic"];
-  const filename = `${prefix}-${sanitized}.json`;
-  const filePath = path.join(authDir, filename);
+  const filePath = tokenFilePath(authDir, data.provider, data.email);
   // Write to a temp file then rename (atomic on the same filesystem): a crash or
   // power cut mid-write must not truncate the only copy of a rotating refresh token.
   const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
