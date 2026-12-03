@@ -7,7 +7,7 @@ import { extractApiKey } from "../utils/common";
 // socket the client connected on, so every provider keeps working unchanged.
 
 export const INTERNAL_SECRET = randomBytes(16).toString("hex");
-export const INTERNAL_HEADER = "x-auth2api-internal";
+export const INTERNAL_HEADER = "x-oauth2api-internal";
 
 const OLLAMA_VERSION = "0.6.0";
 
@@ -392,7 +392,7 @@ export function createOllamaRouter(): express.Router {
   });
 
   router.use((_req, res) => {
-    ollamaError(res, 501, "endpoint not supported by auth2api");
+    ollamaError(res, 501, "endpoint not supported by oauth2api");
   });
 
   return router;

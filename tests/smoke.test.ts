@@ -288,7 +288,7 @@ async function mockCursorAgent(
 }
 
 test("accepts x-api-key auth and serves models/admin state", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   const server = await startApp(makeConfig(authDir), manager);
 
@@ -329,7 +329,7 @@ test("accepts x-api-key auth and serves models/admin state", async (t) => {
 });
 
 test("proxies a non-stream chat completion through Claude OAuth token", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   const restoreFetch = withMockedFetch(async (input, init) => {
     const url = String(input);
@@ -377,7 +377,7 @@ test("proxies a non-stream chat completion through Claude OAuth token", async (t
 });
 
 test("refreshes the OAuth token after an upstream 401 and retries successfully", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   const calls: string[] = [];
   const restoreFetch = withMockedFetch(async (input, init) => {
@@ -459,7 +459,7 @@ test("refreshes the OAuth token after an upstream 401 and retries successfully",
 });
 
 test("does not double-refresh when the second request also 401s (refresh-token-rotation safety)", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   const calls: string[] = [];
   let refreshCalls = 0;
@@ -517,7 +517,7 @@ test("does not double-refresh when the second request also 401s (refresh-token-r
 });
 
 test("returns rate limited when the configured account is cooled down", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   manager.recordFailure(
     "test@example.com",
@@ -557,7 +557,7 @@ test("returns rate limited when the configured account is cooled down", async (t
 });
 
 test("returns 503 when account requires re-authentication", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   manager.recordFailure("test@example.com", "auth", "forced");
   const restoreFetch = withMockedFetch(async () => {
@@ -590,7 +590,7 @@ test("returns 503 when account requires re-authentication", async (t) => {
 });
 
 test("returns 503 when account is forbidden", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   manager.recordFailure("test@example.com", "forbidden", "forced");
   const restoreFetch = withMockedFetch(async () => {
@@ -620,7 +620,7 @@ test("returns 503 when account is forbidden", async (t) => {
 });
 
 test("returns 503 when upstream server is unavailable", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   manager.recordFailure("test@example.com", "server", "forced");
   const restoreFetch = withMockedFetch(async () => {
@@ -653,7 +653,7 @@ test("returns 503 when upstream server is unavailable", async (t) => {
 });
 
 test("returns 503 when upstream network is unavailable", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   manager.recordFailure("test@example.com", "network", "forced");
   const restoreFetch = withMockedFetch(async () => {
@@ -686,7 +686,7 @@ test("returns 503 when upstream network is unavailable", async (t) => {
 });
 
 test("loads multiple accounts successfully", (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   t.after(() => {
     fs.rmSync(authDir, { recursive: true, force: true });
   });
@@ -709,7 +709,7 @@ test("loads multiple accounts successfully", (t) => {
 });
 
 test("sticky selection keeps using the same available account", (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   t.after(() => {
     fs.rmSync(authDir, { recursive: true, force: true });
   });
@@ -734,7 +734,7 @@ test("sticky selection keeps using the same available account", (t) => {
 });
 
 test("sticky selection switches when the current account is cooled down", (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   t.after(() => {
     fs.rmSync(authDir, { recursive: true, force: true });
   });
@@ -761,7 +761,7 @@ test("sticky selection switches when the current account is cooled down", (t) =>
 });
 
 test("returns failure info when all accounts are cooled down", (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   t.after(() => {
     fs.rmSync(authDir, { recursive: true, force: true });
   });
@@ -783,7 +783,7 @@ test("returns failure info when all accounts are cooled down", (t) => {
 });
 
 test("prefers recoverable failure over terminal when all accounts down", (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   t.after(() => {
     fs.rmSync(authDir, { recursive: true, force: true });
   });
@@ -805,7 +805,7 @@ test("prefers recoverable failure over terminal when all accounts down", (t) => 
 });
 
 test("multi-account admin endpoint shows all accounts", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [
     makeToken({ email: "a@example.com", accessToken: "token-a" }),
     makeToken({ email: "b@example.com", accessToken: "token-b" }),
@@ -833,7 +833,7 @@ test("multi-account admin endpoint shows all accounts", async (t) => {
 });
 
 test("multi-account proxies requests using sticky account until failover", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [
     makeToken({ email: "a@example.com", accessToken: "token-a" }),
     makeToken({ email: "b@example.com", accessToken: "token-b" }),
@@ -906,7 +906,7 @@ test("multi-account proxies requests using sticky account until failover", async
 });
 
 test("multi-account falls back to next account on rate limit", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [
     makeToken({ email: "a@example.com", accessToken: "token-a" }),
     makeToken({ email: "b@example.com", accessToken: "token-b" }),
@@ -962,13 +962,13 @@ test("multi-account falls back to next account on rate limit", async (t) => {
 // ── loadConfig: YAML api-keys array → Set ──
 
 test("loadConfig converts YAML api-keys array to Set", () => {
-  const configPath = path.join(os.tmpdir(), `auth2api-test-${Date.now()}.yaml`);
+  const configPath = path.join(os.tmpdir(), `oauth2api-test-${Date.now()}.yaml`);
   fs.writeFileSync(
     configPath,
     [
       'host: "127.0.0.1"',
       "port: 9999",
-      'auth-dir: "~/.auth2api"',
+      'auth-dir: "~/.oauth2api"',
       "api-keys:",
       '  - "sk-key-one"',
       '  - "sk-key-two"',
@@ -992,7 +992,7 @@ test("loadConfig converts YAML api-keys array to Set", () => {
 });
 
 test("POST /admin/reload reloads token from disk; subsequent request uses new bearer", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   // Existing in-memory token = "old-access". Disk will be rewritten to "new-access" mid-test.
   const manager = makeManager(authDir, [
     makeToken({ accessToken: "old-access" }),
@@ -1081,7 +1081,7 @@ test("POST /admin/reload reloads token from disk; subsequent request uses new be
 });
 
 test("POST /admin/reload requires the API key", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   const server = await startApp(makeConfig(authDir), manager);
   t.after(async () => {
@@ -1104,7 +1104,7 @@ test("POST /admin/reload requires the API key", async (t) => {
 });
 
 test("count_tokens with empty body returns upstream client error, not network error", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   const restoreFetch = withMockedFetch(async (input, init) => {
     assert.equal(
@@ -1141,7 +1141,7 @@ test("count_tokens with empty body returns upstream client error, not network er
 });
 
 test("claude-cli anthropic-beta passthrough deduplicates oauth beta", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   const restoreFetch = withMockedFetch(async (_input, init) => {
     const headers = init?.headers as Record<string, string>;
@@ -1182,7 +1182,7 @@ test("claude-cli anthropic-beta passthrough deduplicates oauth beta", async (t) 
 });
 
 test("anthropic compact beta is inferred from context_management", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   const manager = makeManager(authDir, [makeToken()]);
   let seenMessagesHeader = "";
   let seenCountTokensHeader = "";
@@ -1257,7 +1257,7 @@ test("anthropic compact beta is inferred from context_management", async (t) => 
 });
 
 test("codex responses upstream errors are normalized to OpenAI error shape", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -1302,7 +1302,7 @@ test("codex responses upstream errors are normalized to OpenAI error shape", asy
 });
 
 test("cursor responses proxy converts minimal Connect-RPC stream to Responses SSE", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -1355,7 +1355,7 @@ test("cursor responses proxy converts minimal Connect-RPC stream to Responses SS
 });
 
 test("cursor SSE forwards deltas as soon as upstream HTTP/2 chunks arrive (no whole-buffer wait)", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -1443,7 +1443,7 @@ test("cursor SSE forwards deltas as soon as upstream HTTP/2 chunks arrive (no wh
 
 
 test("cursor /v1/messages emits Anthropic Messages SSE for bare model names in cursor-only mode", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -1496,7 +1496,7 @@ test("cursor /v1/messages emits Anthropic Messages SSE for bare model names in c
 });
 
 test("cursor /v1/chat/completions streaming emits OpenAI Chat SSE for bare model names", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -1554,7 +1554,7 @@ test("cursor /v1/chat/completions streaming emits OpenAI Chat SSE for bare model
 });
 
 test("cursor /v1/chat/completions non-streaming aggregates SSE into chat.completion JSON", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -1635,7 +1635,7 @@ function codexResponsesSseBody(textParts: string[]): string {
 }
 
 test("codex /v1/chat/completions translates Chat → Responses upstream and SSE → Chat back", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -1715,7 +1715,7 @@ test("codex /v1/chat/completions translates Chat → Responses upstream and SSE 
 });
 
 test("codex /v1/messages translates Anthropic → Responses upstream and SSE → Anthropic back", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -1798,7 +1798,7 @@ test("codex /v1/responses sanitises body, forces upstream stream:true, and aggre
   // max_output_tokens/parallel_tool_calls or stream:false, but the codex
   // backend rejects all of those. The handler must strip them, force the
   // upstream to stream, and aggregate locally if the client wanted JSON.
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -1883,7 +1883,7 @@ test("codex /v1/responses sanitises body, forces upstream stream:true, and aggre
 });
 
 test("codex responses compact proxies standalone compaction endpoint", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -1981,7 +1981,7 @@ test("codex /v1/chat/completions non-stream still captures final SSE event when 
   // the previous hand-rolled drain loops would skip the very last `data:`
   // line if it lacked a trailing \n. We now use the shared readSseEvents
   // helper which flushes the leftover buffer on stream close.
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -2053,7 +2053,7 @@ test("codex /v1/responses non-stream splices streamed output_item.done into comp
   // helper end of this contract; this smoke locks the handler-level
   // splice behaviour so a future refactor can't silently regress
   // the wire-format reconstruction.
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -2172,7 +2172,7 @@ test("codex /v1/responses non-stream prefers upstream-populated output over stre
   // captured from the stream. This test pins that precedence so
   // we don't accidentally regress to "always overwrite with
   // streamed items" if someone simplifies the splice logic.
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -2275,7 +2275,7 @@ test("ollama facade is mounted only when ollama-facade is true", async (t) => {
 });
 
 test("cursor AgentService: plan refusal is a 400 without cooldown, tokens reach non-stream chat", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({
@@ -2380,7 +2380,7 @@ test("cursor AgentService: plan refusal is a 400 without cooldown, tokens reach 
 });
 
 test("cursor non-stream chat returns tool_calls with finish_reason tool_calls", async (t) => {
-  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-smoke-"));
+  const authDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-smoke-"));
   saveToken(
     authDir,
     makeToken({

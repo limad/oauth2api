@@ -52,7 +52,7 @@ async function fetchUpstream(
   const headers: Record<string, string> = {
     Authorization: `Bearer ${account.token.accessToken}`,
     Accept: "application/json",
-    "User-Agent": `auth2api/1.0.0`,
+    "User-Agent": `oauth2api/1.0.0`,
   };
   if (account.chatgptAccountId) {
     headers["ChatGPT-Account-ID"] = account.chatgptAccountId;

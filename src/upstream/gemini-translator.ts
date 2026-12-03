@@ -42,6 +42,10 @@ const GEMINI_MODEL_ALIASES: Record<string, string> = {
   // Public names 404 on the backend, which only lists -low/-medium/-high(/-xhigh)
   // (fetchAvailableModels, 2026-11-15); medium is Antigravity's default tier.
   "gemini-4-hydrogen": "gemini-4-hydrogen-medium",
+  // Same for neon and carbon (backend enums -low/-medium/-high, CLIProxyAPI
+  // 99bc0001 catalogue): their public names answered 404.
+  "gemini-4-neon": "gemini-4-neon-medium",
+  "gemini-4-carbon": "gemini-4-carbon-medium",
   "gemini-3.8-flash": "gemini-3.8-flash-medium",
   "gemini-3-pro-image-preview": "gemini-3-pro-image",
   "gemini-3-flash-image": "gemini-3.1-flash-image",
@@ -209,6 +213,7 @@ function sanitizeSchema(schema: any): any {
 // touched: a property *named* "items" or "properties" is never affected,
 // since `properties` maps are walked separately.
 function repairForGemini(out: any): void {
+  stripEmptyEnumValues(out);
   const type = typeof out.type === "string" ? out.type.toLowerCase() : undefined;
   if (Array.isArray(out.items)) out.items = out.items[0] ?? { type: "string" };
   else if (out.items === true) out.items = {};
@@ -225,6 +230,39 @@ function repairForGemini(out: any): void {
     const kept = out.required.filter((n: any) => typeof n === "string" && n in props);
     if (kept.length) out.required = kept;
     else delete out.required;
+  }
+}
+
+// Google's Schema validator refuses an empty, whitespace-only or null enum
+// member with 400 "enum[N]: cannot be empty" (MCP schemas such as
+// `enum: ["", "llm"]`). Those members are dropped; a dropped "" is noted in
+// the description so the model still knows it may send it, a dropped null
+// becomes `nullable` (CLIProxyAPI 54ed2ba2).
+function stripEmptyEnumValues(out: any): void {
+  if (!Array.isArray(out.enum)) return;
+  let sawEmpty = false;
+  let sawNull = false;
+  const kept = out.enum.filter((v: any) => {
+    if (v === null) {
+      sawNull = true;
+      return false;
+    }
+    if (typeof v === "string" && !v.trim()) {
+      sawEmpty = true;
+      return false;
+    }
+    return true;
+  });
+  if (!sawEmpty && !sawNull) return;
+  if (kept.length) out.enum = kept;
+  else delete out.enum;
+  if (sawNull) out.nullable = true;
+  if (sawEmpty) {
+    const hint = kept.length ? 'Empty string "" allowed' : 'Allowed: ""';
+    out.description =
+      typeof out.description === "string" && out.description
+        ? `${out.description} (${hint})`
+        : hint;
   }
 }
 
@@ -423,6 +461,7 @@ export function anthropicToGeminiContents(body: any): {
     }
     if (parts.length) contents.push({ role, parts });
   }
+  mergeSameRoleTurns(contents);
 
   let systemInstruction: any;
   if (body.system) {
@@ -447,6 +486,9 @@ export function anthropicToGeminiContents(body: any): {
   if (body.stop_sequences?.length)
     generationConfig.stopSequences = body.stop_sequences;
   applyThinkingConfig(generationConfig, body.thinking, body.output_config?.effort);
+  if (typeof body.model === "string" && /(^|\/)claude-/i.test(body.model)) {
+    capClaudeThinkingBudget(generationConfig);
+  }
 
   const tools =
     Array.isArray(body.tools) && body.tools.length
@@ -455,6 +497,78 @@ export function anthropicToGeminiContents(body: any): {
   const toolConfig = convertToolConfig(body.tool_choice);
 
   return { contents, systemInstruction, tools, toolConfig, generationConfig };
+}
+
+// Parallel tool calls arrive as one message per call (Responses items) and
+// one per result (Chat `tool` messages), i.e. several consecutive turns of the
+// same role. Gemini wants every functionResponse of a call turn in the single
+// turn that follows it, in call order, and answers 400 "number of function
+// response parts ... equal to the number of function call parts" otherwise.
+// Consecutive same-role turns are merged, then the responses of each user turn
+// are put back in the order of the previous model turn's calls, only when
+// each response matches exactly one call (CLIProxyAPI 13e06420, 6d4e9057,
+// de472050). Text parts keep their place.
+function mergeSameRoleTurns(contents: any[]): void {
+  for (let i = contents.length - 1; i > 0; i--) {
+    if (contents[i].role === contents[i - 1].role) {
+      contents[i - 1].parts.push(...contents[i].parts);
+      contents.splice(i, 1);
+    }
+  }
+  for (let i = 1; i < contents.length; i++) {
+    if (contents[i].role !== "user" || contents[i - 1].role !== "model") continue;
+    alignFunctionResponses(contents[i - 1].parts, contents[i].parts);
+  }
+}
+
+function alignFunctionResponses(callParts: any[], userParts: any[]): void {
+  const calls = callParts.filter((p) => p?.functionCall).map((p) => p.functionCall);
+  const slots: number[] = [];
+  userParts.forEach((p, i) => {
+    if (p?.functionResponse) slots.push(i);
+  });
+  if (slots.length < 2 || calls.length !== slots.length) return;
+  const used = new Set<number>();
+  const order: number[] = [];
+  for (const slot of slots) {
+    const fr = userParts[slot].functionResponse;
+    let idx = fr.id ? calls.findIndex((c, k) => !used.has(k) && c.id === fr.id) : -1;
+    if (idx < 0) {
+      const byName = calls
+        .map((c, k) => (!used.has(k) && c.name === fr.name ? k : -1))
+        .filter((k) => k >= 0);
+      if (byName.length !== 1) return;
+      idx = byName[0];
+    }
+    used.add(idx);
+    order.push(idx);
+  }
+  const sorted = slots
+    .map((slot, n) => ({ part: userParts[slot], rank: order[n] }))
+    .sort((a, b) => a.rank - b.rank);
+  slots.forEach((slot, n) => {
+    userParts[slot] = sorted[n].part;
+  });
+}
+
+// Claude reached through Antigravity refuses a thinking budget under 1024 and
+// one that is not below max_tokens. A numeric budget is lowered under
+// maxOutputTokens; if that leaves it under 1024 (e.g. adaptive thinking with
+// max_tokens 1500 → 750), thinkingConfig is not sent at all, as upstream does
+// (CLIProxyAPI b11aacdd). A budget of 0 (thinking disabled) is left as is.
+const CLAUDE_MIN_THINKING_BUDGET = 1024;
+
+function capClaudeThinkingBudget(generationConfig: any): void {
+  const tc = generationConfig.thinkingConfig;
+  if (!tc || typeof tc.thinkingBudget !== "number" || tc.thinkingBudget <= 0) return;
+  let budget = tc.thinkingBudget;
+  const max = generationConfig.maxOutputTokens;
+  if (typeof max === "number" && max > 0 && budget >= max) budget = max - 1;
+  if (budget < CLAUDE_MIN_THINKING_BUDGET) {
+    delete generationConfig.thinkingConfig;
+    return;
+  }
+  tc.thinkingBudget = budget;
 }
 
 // ── Abnormal end with no output (CLIProxyAPI cf07c78a) ──

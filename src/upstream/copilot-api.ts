@@ -6,7 +6,7 @@ import { withTimeoutSignal } from "../utils/abort";
 const BASE_URL = "https://api.githubcopilot.com";
 const CHAT_COMPLETIONS_PATH = "/chat/completions";
 const MODELS_PATH = "/models";
-const CLIENT_VERSION = "auth2api/1.0.0";
+const CLIENT_VERSION = "oauth2api/1.0.0";
 
 const FALLBACK_MODELS = [
   "copilot-gpt-5.1-codex",

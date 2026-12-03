@@ -74,6 +74,15 @@ export function isGoogleTosViolation(status: number, body: string): boolean {
 export const REQUEST_ERROR_HEADER = "x-oauth2api-request-error";
 
 /**
+ * Account profile asked by the client. `x-oauth2api-profile` is the header;
+ * the former `x-auth2api-profile` is still read so existing clients keep
+ * working.
+ */
+export function profileHeader(req: { header(name: string): string | undefined }): string | undefined {
+  return req.header("x-oauth2api-profile") || req.header("x-auth2api-profile") || undefined;
+}
+
+/**
  * Providers whose 429 limits cover the whole account. Claude and Gemini/Antigravity
  * also have per-model limits: pausing the account until a model's reset would block
  * the other models, so they keep the short backoff.
@@ -174,7 +183,7 @@ export function accountUnavailable(
   if (!failureKind) {
     resp.status(503).json({
       error: {
-        message: `No ${provider} accounts loaded. Run: auth2api --login --provider=${provider}`,
+        message: `No ${provider} accounts loaded. Run: oauth2api --login --provider=${provider}`,
         type: "no_account_for_provider",
         provider,
       },

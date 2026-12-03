@@ -1,6 +1,6 @@
 # oauth2api
 
-`oauth2api` is the Limad fork of [AmazingAng/auth2api](https://github.com/AmazingAng/auth2api), an OAuth-to-API proxy exposing OpenAI- and Anthropic-compatible endpoints. It is the shared runtime consumed by the Jeedom plugin [`ai_auth2api`](https://github.com/limad/jeedom_ai_auth2api); the plugin retains ownership of daemon lifecycle, configuration, API key, and OAuth token storage.
+`oauth2api` is the Limad fork of [AmazingAng/auth2api](https://github.com/AmazingAng/auth2api), an OAuth-to-API proxy exposing OpenAI- and Anthropic-compatible endpoints. It is the shared runtime consumed by the Jeedom plugin [`ai_proxy`](https://github.com/limad/jeedom_ai_proxy); the plugin retains ownership of daemon lifecycle, configuration, API key, and OAuth token storage.
 
 Keep the GitHub repository private unless public release is explicitly authorized. This is not an npm package; `package.json` sets `private: true` to prevent accidental publication to npm.
 
@@ -11,7 +11,7 @@ Keep the GitHub repository private unless public release is explicitly authorize
 - Keep the five Jeedom-required changes as reviewable commits on top of an identified upstream commit: Codex refresh handling, Gemini/Copilot providers, provider timers, the optional Ollama facade, and the allowed-IPs middleware.
 - The initial fork history is based on upstream commit `a34c011f9fda1013ff3f9299160694c2ab62e4db`, followed by five separate commits for the changes above. Preserve that reviewable history; do not flatten it or apply it to a different upstream revision without first reviewing/rebasing the changes.
 - Before each upstream update, review upstream changes and whether each fork commit still applies or has become redundant. Rebase the fork commits onto the chosen upstream commit, resolve conflicts explicitly, run CI, and only then create a new version tag. Do not silently drop a provider or network-security patch.
-- Keep upstream protocol/header names (including `x-auth2api-internal`) unchanged unless a compatibility change is deliberate and reviewed.
+- Names inherited from upstream were renamed to `oauth2api` in 0.9.47 (`x-oauth2api-profile`, `x-oauth2api-internal`, default auth dir `~/.oauth2api`, start line `oauth2api running on`). The former `x-auth2api-profile` header and an existing `~/.auth2api` directory are still honoured.
 
 The Codex `/codex/models` request currently receives `400 Invalid client_version format` from the upstream endpoint. This is recorded as an open fork issue and is deliberately not changed by the phase-2 repository/CI deliverables.
 

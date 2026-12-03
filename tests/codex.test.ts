@@ -65,7 +65,7 @@ test("decodeJwtPayload throws on malformed input", () => {
 // ══════════════════════════════════════════════════
 
 test("providerForModel routes by model name", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     const registry = buildRegistry(tmpDir);
     // Anthropic
@@ -109,7 +109,7 @@ test("providerForModel routes by model name", () => {
 });
 
 test("registry.withAccounts filters empty providers", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     const registry = buildRegistry(tmpDir);
     for (const p of registry.all()) p.manager.load();
@@ -124,7 +124,7 @@ test("registry.withAccounts filters empty providers", () => {
 // ══════════════════════════════════════════════════
 
 test("token-storage round-trips anthropic tokens with claude-* filename", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     const data: TokenData = {
       accessToken: "at",
@@ -148,7 +148,7 @@ test("token-storage round-trips anthropic tokens with claude-* filename", () => 
 });
 
 test("token-storage round-trips codex tokens with codex-* filename", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     const data: TokenData = {
       accessToken: "at",
@@ -174,7 +174,7 @@ test("token-storage round-trips codex tokens with codex-* filename", () => {
 });
 
 test("loadAllTokens backfills legacy claude-*.json without provider field", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     // Legacy file shape (no provider/type field — historical "type: claude")
     const legacy: TokenStorage = {
@@ -204,7 +204,7 @@ test("loadAllTokens backfills legacy claude-*.json without provider field", () =
 });
 
 test("loadAllTokens with no filter returns both providers", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     saveToken(tmpDir, {
       accessToken: "a",
@@ -251,7 +251,7 @@ test("tokenToStorage maps anthropic provider to legacy 'claude' type", () => {
 // ══════════════════════════════════════════════════
 
 test("refreshAccount: concurrent callers share one in-flight promise", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     let refreshCalls = 0;
     const manager = new AccountManager(tmpDir, {
@@ -297,7 +297,7 @@ test("refreshAccount: concurrent callers share one in-flight promise", async () 
 });
 
 test("refreshAccount: subsequent refresh after completion calls fn again", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     let refreshCalls = 0;
     const manager = new AccountManager(tmpDir, {
@@ -336,7 +336,7 @@ test("refreshAccount: subsequent refresh after completion calls fn again", async
 // ══════════════════════════════════════════════════
 
 test("getNextAccount returns null when no accounts loaded", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     const registry = buildRegistry(tmpDir);
     for (const p of registry.all()) p.manager.load();
@@ -437,7 +437,7 @@ test("detectExhaustedReason recognises documented codes", () => {
 });
 
 test("performRefresh: RefreshTokenExhaustedError → terminal cooldown + clear message", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     const manager = new AccountManager(tmpDir, {
       provider: "codex",
@@ -475,7 +475,7 @@ test("performRefresh: RefreshTokenExhaustedError → terminal cooldown + clear m
 // ══════════════════════════════════════════════════
 
 test("refresh policy 'since-last-refresh' skips fresh accounts even near expiry", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     let refreshCalls = 0;
     const manager = new AccountManager(tmpDir, {
@@ -523,7 +523,7 @@ test("refresh policy 'since-last-refresh' skips fresh accounts even near expiry"
 });
 
 test("shouldRefresh skips accounts in cooldown even when the policy says stale", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     // addAccount() always stamps last_refresh with "now", which would mask
     // the bug (see the 'triggers when stale' test above) — write the token
@@ -577,7 +577,7 @@ test("shouldRefresh skips accounts in cooldown even when the policy says stale",
 });
 
 test("refresh policy 'since-last-refresh' triggers when stale", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     // Write the token file directly with an old last_refresh, then load — this
     // is how a real restart sees a stale account. addAccount() always stamps
@@ -660,7 +660,7 @@ test("extractUsage returns zeros when usage missing", () => {
 // ══════════════════════════════════════════════════
 
 test("plan_type round-trips through token storage", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     saveToken(tmpDir, {
       accessToken: "a",
@@ -911,7 +911,7 @@ function makeCodexManagerWithFakeRefresh(authDir: string) {
 }
 
 test("reload upserts an existing account: replaces accessToken, clears cooldown, preserves stats", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     saveToken(tmpDir, {
       accessToken: "old-access",
@@ -969,7 +969,7 @@ test("reload upserts an existing account: replaces accessToken, clears cooldown,
 });
 
 test("reload picks up a newly created token file as 'added'", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     const manager = makeCodexManagerWithFakeRefresh(tmpDir);
     manager.load();
@@ -993,7 +993,7 @@ test("reload picks up a newly created token file as 'added'", async () => {
 });
 
 test("reload is a no-op when nothing changed (everything goes to unchanged)", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     saveToken(tmpDir, {
       accessToken: "same",
@@ -1015,7 +1015,7 @@ test("reload is a no-op when nothing changed (everything goes to unchanged)", as
 });
 
 test("reload waits for in-flight refresh before reconciling (no clobber race)", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     let refreshDoneAt = 0;
     let reloadDoneAt = 0;
@@ -1064,7 +1064,7 @@ test("reload waits for in-flight refresh before reconciling (no clobber race)", 
 });
 
 test("reload deduplicates concurrent calls (single disk read)", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     saveToken(tmpDir, {
       accessToken: "a",
@@ -1092,7 +1092,7 @@ test("reload deduplicates concurrent calls (single disk read)", async () => {
 });
 
 test("reload does NOT remove accounts whose disk file was deleted", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     saveToken(tmpDir, {
       accessToken: "a",
@@ -1200,7 +1200,7 @@ test("notifyServerReload posts to /admin/reload with the first api-key as Bearer
     (seen!.init?.headers as Record<string, string>)?.Authorization,
     "Bearer sk-test",
   );
-  assert.ok(cap.logs.some((l) => l.includes("Notified running auth2api server")));
+  assert.ok(cap.logs.some((l) => l.includes("Notified running oauth2api server")));
   assert.equal(cap.warns.length, 0);
 });
 
@@ -1219,7 +1219,7 @@ test("notifyServerReload silently info-logs on ECONNREFUSED (server not running)
   }
   // Info-level log, no warn — server not running is the common case.
   assert.equal(cap.warns.length, 0);
-  assert.ok(cap.logs.some((l) => l.includes("no auth2api server detected")));
+  assert.ok(cap.logs.some((l) => l.includes("no oauth2api server detected")));
 });
 
 test("notifyServerReload warns on 401 (api-key mismatch)", async () => {
@@ -1257,7 +1257,7 @@ test("notifyServerReload silently info-logs on AbortSignal timeout", async () =>
     restoreFetch();
   }
   assert.equal(cap.warns.length, 0);
-  assert.ok(cap.logs.some((l) => l.includes("no auth2api server detected")));
+  assert.ok(cap.logs.some((l) => l.includes("no oauth2api server detected")));
 });
 
 test("notifyServerReload warns on unexpected non-OK status", async () => {
@@ -1285,7 +1285,7 @@ test("reload classifies 'same accessToken + rotated refreshToken' as updated (de
   // memory while disk has a rotated one. OAuth doesn't forbid the server
   // returning the same access_token + a new refresh_token, so reload's
   // diff cannot rely on accessToken alone.
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     saveToken(tmpDir, {
       accessToken: "same-access",
@@ -1344,7 +1344,7 @@ test("normalizeNotifyHost: IPv4 / hostname pass through unchanged", () => {
   assert.equal(normalizeNotifyHost("127.0.0.1"), "127.0.0.1");
   assert.equal(normalizeNotifyHost("192.168.1.5"), "192.168.1.5");
   assert.equal(normalizeNotifyHost("localhost"), "localhost");
-  assert.equal(normalizeNotifyHost("auth2api.local"), "auth2api.local");
+  assert.equal(normalizeNotifyHost("oauth2api.local"), "oauth2api.local");
 });
 
 // ══════════════════════════════════════════════════
@@ -1352,7 +1352,7 @@ test("normalizeNotifyHost: IPv4 / hostname pass through unchanged", () => {
 // ══════════════════════════════════════════════════
 
 test("getNextAccount: filter skips accounts that cannot serve the model", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth2api-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-"));
   try {
     const manager = new AccountManager(tmpDir, {
       provider: "gemini",
