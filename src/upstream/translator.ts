@@ -725,7 +725,11 @@ function convertResponsesPart(part: any, role: string): any[] {
 
     case "image":
     case "input_image": {
-      const url = part.image_url?.url || part.url || "";
+      // Responses API: image_url is a plain string; Chat API: {url}.
+      const url =
+        (typeof part.image_url === "string" ? part.image_url : part.image_url?.url) ||
+        part.url ||
+        "";
       if (!url) return [];
       return [convertImage(url)];
     }
@@ -810,8 +814,12 @@ export function responsesToAnthropic(body: any): any {
   }
 
   // instructions → system
+  // Prepended: it must not wipe the json_object hint pushed just above.
   if (body.instructions) {
-    anthropicBody.system = [{ type: "text", text: body.instructions }];
+    anthropicBody.system = [
+      { type: "text", text: body.instructions },
+      ...(anthropicBody.system || []),
+    ];
   }
 
   // tools
@@ -844,7 +852,9 @@ export function responsesToAnthropic(body: any): any {
   for (const item of body.input || []) {
     const role = item.role;
 
-    if (role === "system") {
+    // "developer" is the Responses API's name for system instructions (Codex CLI,
+    // OpenAI SDKs); it used to be dropped silently.
+    if (role === "system" || role === "developer") {
       const text = extractText(item.content);
       if (text) {
         if (!anthropicBody.system) anthropicBody.system = [];

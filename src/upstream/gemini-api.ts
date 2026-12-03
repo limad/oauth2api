@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { oauthTimeout } from "../auth/fetch-timeout";
 import { Request } from "express";
 import { extractApiKey, hashApiKey } from "../utils/common";
-import { Config } from "../config";
+import { Config, isDebugLevel } from "../config";
 import { AvailableAccount } from "../accounts/manager";
 import { withTimeoutSignal } from "../utils/abort";
 import { ANTIGRAVITY_PREFIX } from "./translator";
@@ -355,9 +355,11 @@ export async function callGeminiMessages(
   const base = account.token.geminiApiBase || V1_INTERNAL_BASES[0];
   const url = stream ? `${methodUrl(base, method)}?alt=sse` : methodUrl(base, method);
 
-  console.log(
-    `[gemini-call] url=${url} requestedModel=${model} resolvedModel=${resolvedModel} project=${projectId}`,
-  );
+  if (isDebugLevel(config.debug, "verbose")) {
+    console.log(
+      `[gemini-call] url=${url} requestedModel=${model} resolvedModel=${resolvedModel} project=${projectId}`,
+    );
+  }
 
   let upstream: Response;
   try {
@@ -367,7 +369,7 @@ export async function callGeminiMessages(
       body: JSON.stringify(envelope),
       signal: withTimeoutSignal(timeoutMs, options.signal),
     });
-    if (!upstream.ok) {
+    if (!upstream.ok && isDebugLevel(config.debug, "errors")) {
       console.log(
         `[gemini-call] upstream ${upstream.status} for url=${url}: ${await upstream.clone().text()}`,
       );

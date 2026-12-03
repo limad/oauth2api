@@ -250,7 +250,15 @@ export function chatToResponsesRequest(body: any): any {
         parameters: t.function.parameters,
       }));
   }
-  if (body.tool_choice) out.tool_choice = body.tool_choice;
+  if (body.tool_choice) {
+    // The Responses API names a forced function flat ({type, name}); the Chat
+    // shape nests it ({type, function: {name}}) and is rejected upstream.
+    const tc = body.tool_choice;
+    out.tool_choice =
+      tc && typeof tc === "object" && tc.type === "function" && tc.function?.name && !tc.name
+        ? { type: "function", name: tc.function.name }
+        : tc;
+  }
   if (body.parallel_tool_calls === false) out.parallel_tool_calls = false;
 
   // messages → input + (optionally) instructions.
@@ -377,10 +385,7 @@ export function anthropicToResponsesRequest(body: any): any {
     if (body.tool_choice.type === "auto") out.tool_choice = "auto";
     else if (body.tool_choice.type === "any") out.tool_choice = "required";
     else if (body.tool_choice.type === "tool" && body.tool_choice.name) {
-      out.tool_choice = {
-        type: "function",
-        function: { name: body.tool_choice.name },
-      };
+      out.tool_choice = { type: "function", name: body.tool_choice.name };
     }
   }
 
