@@ -100,21 +100,31 @@ export interface StreamResult {
   usage: UsageData;
 }
 
+function applyAnthropicCounts(u: any, usage: UsageData): void {
+  if (!u) return;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+  usage.inputTokens = num(u.input_tokens) ?? usage.inputTokens;
+  usage.outputTokens = num(u.output_tokens) ?? usage.outputTokens;
+  usage.cacheCreationInputTokens = num(u.cache_creation_input_tokens) ?? usage.cacheCreationInputTokens;
+  usage.cacheReadInputTokens = num(u.cache_read_input_tokens) ?? usage.cacheReadInputTokens;
+}
+
 function extractUsageFromSSE(event: string, data: any, usage: UsageData): void {
   // Anthropic Messages stream — the cache-write split (usage.cache_creation)
   // comes with message_start; message_delta may repeat it.
+  // Input counts are taken from message_start too: an upstream that omits them
+  // in message_delta used to leave 0 input tokens in the stats.
   if (event === "message_start") {
+    applyAnthropicCounts(data?.message?.usage, usage);
     applyCacheCreationSplit(data?.message?.usage, usage);
     return;
   }
-  // Anthropic Messages stream — usage arrives on message_delta.
+  // Anthropic Messages stream — cumulative usage arrives on message_delta;
+  // only the counts it carries replace the ones seen so far.
   if (event === "message_delta") {
     const u = data?.usage;
     if (!u) return;
-    usage.inputTokens = u.input_tokens || 0;
-    usage.outputTokens = u.output_tokens || 0;
-    usage.cacheCreationInputTokens = u.cache_creation_input_tokens || 0;
-    usage.cacheReadInputTokens = u.cache_read_input_tokens || 0;
+    applyAnthropicCounts(u, usage);
     applyCacheCreationSplit(u, usage);
     return;
   }

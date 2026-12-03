@@ -906,8 +906,35 @@ export function responsesToAnthropic(body: any): any {
     }
   }
 
-  anthropicBody.messages = messages;
+  anthropicBody.messages = mergeToolTurns(messages);
   return anthropicBody;
+}
+
+/**
+ * Responses input lists parallel tool calls as separate `function_call` items
+ * (and their outputs as separate `function_call_output` items). Chat APIs
+ * (Copilot, Mistral via chat-adapter) refuse assistant, assistant, tool, tool:
+ * the calls must share one assistant turn. Merges consecutive assistant turns,
+ * and consecutive user turns made only of tool results (text is never merged
+ * before a tool_result, which Anthropic requires first).
+ */
+export function mergeToolTurns(messages: any[]): any[] {
+  const blocks = (m: any) =>
+    typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
+  const toolResultsOnly = (m: any) =>
+    Array.isArray(m.content) && m.content.length > 0 &&
+    m.content.every((b: any) => b?.type === "tool_result");
+  const out: any[] = [];
+  for (const m of messages) {
+    const prev = out[out.length - 1];
+    const merge =
+      prev &&
+      prev.role === m.role &&
+      (m.role === "assistant" || (toolResultsOnly(prev) && toolResultsOnly(m)));
+    if (merge) prev.content = [...blocks(prev), ...blocks(m)];
+    else out.push({ ...m });
+  }
+  return out;
 }
 
 // ── Anthropic response → OpenAI Responses API (non-streaming) ──

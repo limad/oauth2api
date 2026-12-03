@@ -447,7 +447,7 @@ export class AccountManager {
           };
         }
       }
-      return this.unavailableResult(now);
+      return this.unavailableResult(now, allowed);
     }
 
     // Try to keep using the current sticky account
@@ -486,7 +486,7 @@ export class AccountManager {
       }
     }
 
-    return this.unavailableResult(now);
+    return this.unavailableResult(now, allowed);
   }
 
   /**
@@ -504,11 +504,19 @@ export class AccountManager {
   }
 
   /** All accounts in cooldown: reports the most recoverable one. */
-  private unavailableResult(now: number): AccountResult {
-    const firstAcct = this.accounts.get(this.accountOrder[0])!;
+  // Reports on the accounts the request could use (`allowed`, e.g. Gemini's
+  // per-model filter): another account's state would give the client a wrong
+  // reason and Retry-After.
+  private unavailableResult(
+    now: number,
+    allowed: (email: string) => boolean = () => true,
+  ): AccountResult {
+    const eligible = this.accountOrder.filter((e) => allowed(e));
+    const order = eligible.length ? eligible : this.accountOrder;
+    const firstAcct = this.accounts.get(order[0])!;
     let bestKind: AccountFailureKind = firstAcct.lastFailureKind ?? "network";
     let bestRemainingMs = Math.max(0, firstAcct.cooldownUntil - now);
-    for (const email of this.accountOrder.slice(1)) {
+    for (const email of order.slice(1)) {
       const acct = this.accounts.get(email)!;
       const kind = acct.lastFailureKind ?? "network";
       const remainingMs = Math.max(0, acct.cooldownUntil - now);
