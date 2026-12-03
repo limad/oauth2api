@@ -218,24 +218,52 @@ function convertImage(url: string): any {
 
 // ── Shared: tool_choice conversion ──
 
+// Chat `{type:"function", function:{name}}`, the flat Responses
+// `{type:"function", name}`, and `allowed_tools` (Chat nests mode/tools under
+// `allowed_tools`, Responses keeps them flat) are mapped; any other shape is
+// dropped instead of being relayed, since Anthropic answers 400 on an unknown
+// tool_choice (CLIProxyAPI 7075ec9e, 9cc3ad8f). The tool list itself is kept
+// whole so the cached prompt prefix does not change.
 function convertToolChoice(tc: any): any {
   if (tc === "auto" || tc?.type === "auto") return { type: "auto" };
   if (tc === "required" || tc?.type === "required") return { type: "any" };
   if (tc === "none" || tc?.type === "none") return { type: "none" };
-  if (tc?.type === "function" && tc.function?.name) {
-    return { type: "tool", name: tc.function.name };
+  if (tc?.type === "function" || tc?.type === "custom") {
+    const name = tc.function?.name || tc.custom?.name || tc.name;
+    return typeof name === "string" && name ? { type: "tool", name } : undefined;
   }
-  return tc;
+  if (tc?.type === "allowed_tools") {
+    const mode = tc.allowed_tools?.mode ?? tc.mode;
+    if (mode === "required") return { type: "any" };
+    if (mode === "none") return { type: "none" };
+    return { type: "auto" };
+  }
+  return undefined;
 }
 
-function parseToolArguments(args: unknown): any {
-  if (args && typeof args === "object") return args;
-  if (typeof args !== "string" || !args.trim()) return {};
+// Tool call arguments must reach Claude (`input`) and Gemini
+// (`functionCall.args`) as a JSON object: both answer 400 on an array or a
+// scalar. Empty, `null` or broken JSON becomes `{}` (as before); valid JSON
+// that is not an object (array, scalar) is kept as text under `params`
+// (CLIProxyAPI c975104f, f7137853).
+export function toolArgsObject(args: unknown): Record<string, any> {
+  if (args && typeof args === "object" && !Array.isArray(args)) return args as any;
+  if (args === undefined || args === null) return {};
+  const text = typeof args === "string" ? args : JSON.stringify(args);
+  const trimmed = text.trim();
+  if (!trimmed || trimmed === "null") return {};
+  let parsed: unknown;
   try {
-    return JSON.parse(args);
+    parsed = JSON.parse(trimmed);
   } catch {
     return {};
   }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as any;
+  return { params: text };
+}
+
+function parseToolArguments(args: unknown): any {
+  return toolArgsObject(args);
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -413,8 +441,10 @@ export function openaiToAnthropic(body: any): any {
   anthropicBody.messages = messages;
 
   if (body.tools) anthropicBody.tools = convertChatTools(body.tools);
-  if (body.tool_choice)
-    anthropicBody.tool_choice = convertToolChoice(body.tool_choice);
+  if (body.tool_choice) {
+    const tc = convertToolChoice(body.tool_choice);
+    if (tc) anthropicBody.tool_choice = tc;
+  }
 
   // parallel_tool_calls
   if (body.parallel_tool_calls === false && anthropicBody.tool_choice) {
@@ -641,7 +671,24 @@ const chatSSEHandlers: Record<string, ChatSSEHandler> = {
     chunks.push("data: [DONE]\n\n");
     return chunks;
   },
+
+  // Claude can fail mid-stream with `event: error` (e.g. overloaded_error)
+  // and then close: without this the client got a cut stream with no
+  // finish_reason, no error and no [DONE] (CLIProxyAPI 7075ec9e, 36c837c6).
+  // Same shape as the Codex path's response.failed translation.
+  error: (data) => [
+    `data: ${JSON.stringify({ error: anthropicStreamError(data) })}\n\n`,
+    "data: [DONE]\n\n",
+  ],
 };
+
+function anthropicStreamError(data: any): { message: string; type: string } {
+  const err = data?.error ?? data;
+  return {
+    message: String(err?.message || "Upstream stream error"),
+    type: String(err?.type || "upstream_error"),
+  };
+}
 
 export function anthropicSSEToChat(
   event: string,
@@ -686,12 +733,7 @@ function convertResponsesPart(part: any, role: string): any[] {
     case "tool_use":
     case "function_call": {
       if (role !== "assistant") return [];
-      let input: any = {};
-      try {
-        input = JSON.parse(part.arguments || "{}");
-      } catch {
-        /* ignore */
-      }
+      const input = toolArgsObject(part.arguments);
       return [
         {
           type: "tool_use",
@@ -783,7 +825,8 @@ export function responsesToAnthropic(body: any): any {
   }
 
   if (body.tool_choice) {
-    anthropicBody.tool_choice = convertToolChoice(body.tool_choice);
+    const tc = convertToolChoice(body.tool_choice);
+    if (tc) anthropicBody.tool_choice = tc;
   }
 
   // parallel_tool_calls
@@ -838,12 +881,7 @@ export function responsesToAnthropic(body: any): any {
     }
 
     if (item.type === "function_call") {
-      let input: any = {};
-      try {
-        input = JSON.parse(item.arguments || "{}");
-      } catch {
-        /* ignore */
-      }
+      const input = toolArgsObject(item.arguments);
       messages.push({
         role: "assistant",
         content: [
@@ -1282,6 +1320,28 @@ const responsesSSEHandlers: Record<string, ResponsesSSEHandler> = {
         },
       }),
       formatSSE({ type: "response.done", sequence_number: nextSeq() }),
+    ];
+  },
+
+  // Claude `event: error` mid-stream → `response.failed`, so a Responses
+  // client (Codex CLI) sees the failure instead of a stream that just stops
+  // (CLIProxyAPI 7075ec9e).
+  error: (data, state, model) => {
+    const err = anthropicStreamError(data);
+    return [
+      formatSSE({
+        type: "response.failed",
+        sequence_number: ++state.seq,
+        response: {
+          id: state.respId,
+          object: "response",
+          created_at: state.createdAt,
+          status: "failed",
+          model,
+          output: [],
+          error: { code: err.type, message: err.message },
+        },
+      }),
     ];
   },
 };

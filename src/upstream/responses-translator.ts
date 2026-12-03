@@ -15,6 +15,7 @@
  */
 import { v4 as uuidv4 } from "uuid";
 import { readSseEvents } from "./streaming";
+import { toolArgsObject } from "./translator";
 
 function compactUuid(): string {
   return uuidv4().replace(/-/g, "");
@@ -568,12 +569,7 @@ export function responsesToAnthropicMessage(resp: any, model: string): any {
         .join("");
       if (t) content.push({ type: "text", text: t });
     } else if (item.type === "function_call") {
-      let input: any = {};
-      try {
-        input = JSON.parse(item.arguments || "{}");
-      } catch {
-        /* ignore */
-      }
+      const input = toolArgsObject(item.arguments);
       content.push({
         type: "tool_use",
         id: item.call_id || item.id,

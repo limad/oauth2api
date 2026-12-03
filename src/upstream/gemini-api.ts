@@ -378,6 +378,7 @@ export async function callGeminiMessages(
   }
 
   if (!upstream.ok) {
+    if (upstream.status === 400) return await promptTooLongResponse(upstream);
     return upstream;
   }
 
@@ -405,6 +406,7 @@ export async function callGeminiMessages(
   // A read error here is replayed inside the 200 stream, as before: it must not
   // turn into a proxyWithRetry network failure (cooldown + retry).
   let readError: unknown = null;
+  let sawData = false;
   try {
     while (!state.messageStartSent) {
       const next = await events.next();
@@ -413,6 +415,7 @@ export async function callGeminiMessages(
         break;
       }
       if (!next.value.data) continue;
+      sawData = true;
       pending.push(...geminiChunkToAnthropicSSE(next.value.data, state));
     }
   } catch (err) {
@@ -425,6 +428,13 @@ export async function callGeminiMessages(
     isZeroOutputAbnormalFinish(state.finishReason)
   ) {
     return zeroOutputResponse(state.finishReason!, model);
+  }
+  // A 200 stream that ends without a single JSON event (empty body, HTML
+  // page from a front proxy) used to reach the client as an empty
+  // `end_turn` answer: same 502 as above, no retry, no cooldown
+  // (CLIProxyAPI 20be744e).
+  if (!readError && upstreamDone && !sawData) {
+    return emptyStreamResponse(model);
   }
 
   const encoder = new TextEncoder();
@@ -467,6 +477,61 @@ export async function callGeminiMessages(
  * the same request would likely fail again, so REQUEST_ERROR_HEADER makes
  * proxyWithRetry surface it without cooldown or retry (no extra upstream call).
  */
+function emptyStreamResponse(model: string): Response {
+  console.log(`[gemini-call] ${model} stream ended without any event: 502`);
+  return new Response(
+    JSON.stringify({
+      type: "error",
+      error: {
+        type: "api_error",
+        message: "Gemini stream ended without any response",
+      },
+    }),
+    {
+      status: 502,
+      headers: {
+        "Content-Type": "application/json",
+        [REQUEST_ERROR_HEADER]: "empty_output",
+      },
+    },
+  );
+}
+
+// Google's context overflow ("The input token count (N) exceeds the maximum
+// number of tokens allowed (M).") reached Claude clients as is; Claude Code
+// only compacts on Anthropic's "prompt is too long" wording, so it kept
+// resending the same prompt. The message gets that prefix, in Anthropic's
+// error shape; any other 400 is returned untouched (CLIProxyAPI ff9339fe).
+export function isGoogleInputTokenExceeded(message: string): boolean {
+  return /input token count\s*(\([^)]*\))?\s*exceeds the maximum/i.test(message);
+}
+
+async function promptTooLongResponse(upstream: Response): Promise<Response> {
+  let text = "";
+  try {
+    text = await upstream.clone().text();
+  } catch {
+    return upstream;
+  }
+  let message = "";
+  try {
+    const parsed = JSON.parse(text);
+    const err = Array.isArray(parsed) ? parsed[0]?.error : parsed?.error;
+    message = typeof err?.message === "string" ? err.message : "";
+  } catch {
+    message = text;
+  }
+  if (!message || !isGoogleInputTokenExceeded(message)) return upstream;
+  if (!/^prompt is too long/i.test(message)) message = `prompt is too long: ${message}`;
+  return new Response(
+    JSON.stringify({
+      type: "error",
+      error: { type: "invalid_request_error", message },
+    }),
+    { status: 400, headers: { "Content-Type": "application/json" } },
+  );
+}
+
 function zeroOutputResponse(reason: string, model: string): Response {
   const upper = reason.trim().toUpperCase();
   console.log(`[gemini-call] ${model} finished with ${upper} and no output: 502`);
