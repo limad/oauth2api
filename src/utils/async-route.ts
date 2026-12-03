@@ -21,16 +21,19 @@ export function jsonErrorHandler(
   res: Response,
   _next: NextFunction,
 ): void {
-  console.error(`[error] ${req.method} ${req.path}: ${err?.message || String(err)}`);
-  if (res.headersSent) {
-    res.end();
-    return;
-  }
   // body-parser errors carry a 4xx status (413 too large, 400 bad JSON).
   const status =
     typeof err?.status === "number" && err.status >= 400 && err.status < 500
       ? err.status
       : 500;
+  // A client's malformed or oversized body is not a daemon error: log 5xx only.
+  if (status === 500) {
+    console.error(`[error] ${req.method} ${req.path}: ${err?.message || String(err)}`);
+  }
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
   res.status(status).json({
     error: { message: status === 500 ? "Internal server error" : err?.message || "Bad request" },
   });

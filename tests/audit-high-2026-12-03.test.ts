@@ -1,10 +1,12 @@
-// Regression tests for the "high" findings of the 2026-12-03 audit (H1, H2, H5, H6).
+// Regression tests for the findings of the 2026-12-03 audit (H1, H2, H4, H5, H6).
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import express from "express";
+import { EventEmitter } from "node:events";
+import { proxyWithRetry } from "../src/utils/http";
 import { buildRegistry } from "../src/providers/registry";
 import { createServer } from "../src/server";
 import { AccountManager } from "../src/accounts/manager";
@@ -197,3 +199,113 @@ test("H6: a Cursor shouldLogout is terminal and not retried", async () => {
     globalThis.fetch = orig;
   }
 });
+
+// ── H4: account-level refusals fail over to another account ──
+
+function mockResponse(): any {
+  const r = new EventEmitter() as any;
+  Object.assign(r, { headers: {}, locals: {}, headersSent: false, destroyed: false, writableEnded: false });
+  r.setHeader = (k: string, v: string) => ((r.headers[k.toLowerCase()] = v), r);
+  r.status = (c: number) => ((r.statusCode = c), r);
+  r.json = (b: any) => ((r.body = b), (r.headersSent = true), r);
+  return r;
+}
+
+async function withAccounts(
+  fn: (m: AccountManager, refreshes: string[]) => Promise<void>,
+  opts: { refreshOk?: boolean } = {},
+): Promise<void> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth2api-h4-"));
+  const refreshes: string[] = [];
+  try {
+    const m = new AccountManager(dir, {
+      provider: "codex",
+      refresh: async (rt: string): Promise<TokenData> => {
+        refreshes.push(rt);
+        if (opts.refreshOk === false) throw new Error("refresh refused");
+        return token({ provider: "codex", accessToken: "fresh", refreshToken: rt });
+      },
+    });
+    m.setStrategy("fill-first");
+    for (const email of ["a@x", "b@x"]) {
+      m.addAccount(token({ provider: "codex", email, refreshToken: `r-${email}` }));
+    }
+    await fn(m, refreshes);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function run(m: AccountManager, status: (email: string) => number, calls: string[]) {
+  const resp = mockResponse();
+  const origLog = console.log;
+  console.log = () => {};
+  try {
+    await proxyWithRetry("T", resp, { debug: "off" } as any, {
+      manager: m,
+      upstream: async (account) => {
+        calls.push(account.token.email);
+        const s = status(account.token.email);
+        return new Response(s === 200 ? "{}" : JSON.stringify({ error: { message: "nope" } }), { status: s });
+      },
+      success: async (_u, account) => {
+        resp.status(200).json({ ok: account.token.email });
+      },
+    });
+  } finally {
+    console.log = origLog;
+  }
+  return resp;
+}
+
+const pausedFor = (m: AccountManager, email: string) =>
+  ((m.getSnapshots().find((s: any) => s.email === email) as any).cooldownUntil ?? 0) - Date.now();
+
+test("H4: a 401 that survives a refresh pauses the account and the request goes to the next one", () =>
+  withAccounts(async (m, refreshes) => {
+    const calls: string[] = [];
+    const r = await run(m, (e) => (e === "a@x" ? 401 : 200), calls);
+    assert.equal(r.statusCode, 200);
+    assert.deepEqual(calls, ["a@x", "a@x", "b@x"]);
+    assert.equal(refreshes.length, 1);
+    assert.ok(pausedFor(m, "a@x") > 60_000, "a@x paused");
+    // Next request: no new call nor refresh on the paused account.
+    calls.length = 0;
+    await run(m, (e) => (e === "a@x" ? 401 : 200), calls);
+    assert.deepEqual(calls, ["b@x"]);
+    assert.equal(refreshes.length, 1);
+  }));
+
+test("H4: a failed refresh after a 401 also fails over", () =>
+  withAccounts(
+    async (m) => {
+      const calls: string[] = [];
+      const origError = console.error;
+      console.error = () => {};
+      try {
+        const r = await run(m, (e) => (e === "a@x" ? 401 : 200), calls);
+        assert.equal(r.statusCode, 200);
+        assert.deepEqual(calls, ["a@x", "b@x"]);
+      } finally {
+        console.error = origError;
+      }
+    },
+    { refreshOk: false },
+  ));
+
+test("H4: a 403 pauses the account and the request goes to the next one", () =>
+  withAccounts(async (m) => {
+    const calls: string[] = [];
+    const r = await run(m, (e) => (e === "a@x" ? 403 : 200), calls);
+    assert.equal(r.statusCode, 200);
+    assert.deepEqual(calls, ["a@x", "b@x"]);
+    assert.ok(pausedFor(m, "a@x") > 60_000);
+  }));
+
+test("H4: with every account refused, the client gets the 403", () =>
+  withAccounts(async (m) => {
+    const calls: string[] = [];
+    const r = await run(m, () => 403, calls);
+    assert.equal(r.statusCode, 403);
+    assert.deepEqual(calls, ["a@x", "b@x"]);
+  }));

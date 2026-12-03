@@ -280,6 +280,18 @@ export async function proxyWithRetry(
   };
   resp.on("close", abortRequest);
 
+  // Move on to another account after an account-level refusal (401/403), without
+  // waiting: only when attempts remain, the request is not pinned to one account
+  // (profile) and an account is still available.
+  const canFailOver = (
+    attempt: number,
+    accept: ((email: string) => boolean) | undefined,
+  ): boolean =>
+    !options.profile &&
+    attempt < maxRetries - 1 &&
+    !requestController.signal.aborted &&
+    manager.hasAvailableAccount(accept);
+
   try {
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       const accountFilter =
@@ -457,7 +469,15 @@ export async function proxyWithRetry(
             attempt--;
             continue;
           }
+          // Refresh failed: performRefresh already paused the account.
+        } else {
+          // Still 401 with a fresh token: the account itself is refused (revoked,
+          // entitlement removed). Pause it, or every request would pick it again
+          // and spend one more refresh.
+          manager.recordFailure(account.token.email, "auth", lastErrBody.slice(0, 200));
         }
+        // The paused account is skipped from now on: serve this request elsewhere.
+        if (canFailOver(attempt, accountFilter)) continue;
       } else if (requestError) {
         break;
       } else if (
@@ -481,6 +501,9 @@ export async function proxyWithRetry(
             ? Date.now() + MAX_RESET_HINT_MS
             : accountResetAt(manager.provider, lastStatus, upstream.headers, lastErrBody),
         );
+        // 403 is not retried on the same account, but the account is now paused:
+        // another one may serve the request.
+        if (lastStatus === 403 && canFailOver(attempt, accountFilter)) continue;
       }
       // Other 4xx (400, 404, 422, …) are client request errors — the account is
       // healthy, the request body is bad. Do NOT cool down the account, and do
