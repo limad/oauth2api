@@ -1,4 +1,5 @@
 import { TokenData } from "../types";
+import { oauthTimeout } from "../fetch-timeout";
 import { decodeJwtPayload } from "../../utils/jwt";
 import { RefreshTokenExhaustedError } from "../refresh-errors";
 import {
@@ -59,6 +60,7 @@ export async function refreshCursorTokens(
 
   const resp = await fetch(TOKEN_URL, {
     method: "POST",
+    signal: oauthTimeout(),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       grant_type: "refresh_token",
@@ -74,7 +76,12 @@ export async function refreshCursorTokens(
 
   const data = (await resp.json()) as CursorRefreshResponse;
   if (data.shouldLogout || !data.access_token) {
-    throw new Error("Cursor refresh token is no longer valid; re-login in Cursor");
+    // Terminal: AccountManager pauses the account instead of retrying.
+    throw new RefreshTokenExhaustedError(
+      "invalidated",
+      resp.status,
+      "Cursor refresh token is no longer valid; re-login in Cursor",
+    );
   }
 
   return {
@@ -106,6 +113,8 @@ export async function refreshCursorTokensWithRetry(
     try {
       return await refreshCursorTokens(refreshToken, previous);
     } catch (err) {
+      // A dead refresh token stays dead: retrying only looks suspicious to Cursor.
+      if (err instanceof RefreshTokenExhaustedError) throw err;
       lastErr = err;
       if (attempt >= maxRetries) break;
       await new Promise((resolve) => setTimeout(resolve, attempt * 1000));

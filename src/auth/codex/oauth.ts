@@ -1,4 +1,5 @@
 import { PKCECodes, TokenData } from "../types";
+import { oauthTimeout } from "../fetch-timeout";
 import { decodeJwtPayload } from "../../utils/jwt";
 import { timeout } from "../../utils/common";
 import {
@@ -74,7 +75,11 @@ function tokenFromResponse(data: CodexTokenResponse): TokenData {
   // Default to 1 hour if absent.
   const expiresIn = data.expires_in ?? 3600;
   const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
-  const { email, chatgptAccountId, planType } = extractIdentity(data.id_token);
+  // A refresh response may omit id_token: keep the stored identity (the account
+  // manager falls back to it for empty fields) instead of throwing on undefined.
+  const { email, chatgptAccountId, planType } = data.id_token
+    ? extractIdentity(data.id_token)
+    : { email: "", chatgptAccountId: "", planType: undefined };
   return {
     accessToken: data.access_token,
     refreshToken: data.refresh_token,
@@ -111,6 +116,7 @@ export async function exchangeCodexCode(
   try {
     resp = await fetch(TOKEN_URL, {
       method: "POST",
+      signal: oauthTimeout(),
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),
     });
@@ -140,6 +146,7 @@ export async function refreshCodexTokens(
   try {
     resp = await fetch(TOKEN_URL, {
       method: "POST",
+      signal: oauthTimeout(),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         client_id: CODEX_CLIENT_ID,

@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { oauthTimeout } from "./fetch-timeout";
 import { PKCECodes, TokenData } from "./types";
 import { timeout } from "../utils/common";
 import {
@@ -52,6 +53,7 @@ export async function exchangeCodeForTokens(
 
   const resp = await fetch(TOKEN_URL, {
     method: "POST",
+    signal: oauthTimeout(),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       code,
@@ -83,6 +85,7 @@ export async function exchangeCodeForTokens(
 export async function refreshTokens(refreshToken: string): Promise<TokenData> {
   const resp = await fetch(TOKEN_URL, {
     method: "POST",
+    signal: oauthTimeout(),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       client_id: CLIENT_ID,

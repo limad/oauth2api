@@ -1,4 +1,5 @@
 import express, { Request, Response } from "express";
+import { asyncRoute } from "../utils/async-route";
 import { randomBytes } from "crypto";
 import { extractApiKey } from "../utils/common";
 
@@ -302,7 +303,7 @@ export function createOllamaRouter(): express.Router {
     res.json({ version: OLLAMA_VERSION });
   });
 
-  router.get("/tags", async (req, res) => {
+  router.get("/tags", asyncRoute(async (req, res) => {
     try {
       const r = await fetch(`${baseUrl(req)}/v1/models`, {
         headers: internalHeaders(req),
@@ -323,7 +324,7 @@ export function createOllamaRouter(): express.Router {
     } catch (err: any) {
       ollamaError(res, 502, err.message);
     }
-  });
+  }));
 
   router.post("/show", (req, res) => {
     const id = req.body?.model || req.body?.name;
@@ -338,7 +339,7 @@ export function createOllamaRouter(): express.Router {
     });
   });
 
-  router.post("/chat", async (req, res) => {
+  router.post("/chat", asyncRoute(async (req, res) => {
     const b = req.body || {};
     if (!b.model) return ollamaError(res, 400, "model is required");
     if (!Array.isArray(b.messages) || b.messages.length === 0) {
@@ -366,9 +367,9 @@ export function createOllamaRouter(): express.Router {
         ...stats(usage, ms),
       }),
     });
-  });
+  }));
 
-  router.post("/generate", async (req, res) => {
+  router.post("/generate", asyncRoute(async (req, res) => {
     const b = req.body || {};
     if (!b.model) return ollamaError(res, 400, "model is required");
     if (typeof b.prompt !== "string") {
@@ -389,7 +390,7 @@ export function createOllamaRouter(): express.Router {
         ...stats(usage, ms),
       }),
     });
-  });
+  }));
 
   router.use((_req, res) => {
     ollamaError(res, 501, "endpoint not supported by oauth2api");

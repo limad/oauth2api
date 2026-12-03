@@ -2,6 +2,7 @@ import { modelAliasMiddleware } from "./utils/model-echo";
 import { ComboTable, dropShadowingCombos, withCombos } from "./utils/combo";
 import { createMistralExtraHandler } from "./handlers/extra-endpoints";
 import express from "express";
+import { asyncRoute, jsonErrorHandler } from "./utils/async-route";
 import net from "net";
 import { Config, isDebugLevel } from "./config";
 import { ProviderRegistry } from "./providers/registry";
@@ -106,7 +107,9 @@ export function createServer(
     });
   }
 
-  app.use(express.json({ limit: config["body-limit"] }));
+  // JSON bodies are parsed only after requireApiKey, on each authenticated mount below:
+  // an unauthenticated client must not make the daemon buffer up to `body-limit`.
+  const jsonBody = express.json({ limit: config["body-limit"] });
 
   if (isDebugLevel(config.debug, "verbose")) {
     app.use((req, res, next) => {
@@ -266,6 +269,7 @@ export function createServer(
 
   app.use("/admin", requireApiKey);
   app.use("/admin", statsFinishMiddleware);
+  app.use("/admin", express.json({ limit: "1mb" }));
 
   // GET /admin/stats — three-axis aggregated call statistics.
   //   byClient — keyed by sha256(api-key); show short hex prefix to operator
@@ -285,7 +289,7 @@ export function createServer(
   // GET /admin/models — full catalogue per provider, ignoring `expose-models`, with
   // `exposed` telling whether /v1/models currently lists it. Used by the Jeedom plugin
   // to let the user pick which models to expose.
-  app.get("/admin/models", async (_req, res) => {
+  app.get("/admin/models", asyncRoute(async (_req, res) => {
     const providers: Record<string, unknown[]> = {};
     for (const p of registry.withAccounts()) {
       const models = await p.listModels();
@@ -300,7 +304,7 @@ export function createServer(
       providers,
       generated_at: new Date().toISOString(),
     });
-  });
+  }));
 
   // GET /admin/combos — each combo with, per member, its provider and whether an account could
   // serve it now (paused accounts skipped, no upstream call); `serving` = first such member.
@@ -342,7 +346,7 @@ export function createServer(
   // a successful re-auth (see notifyServerReload in src/index.ts), and
   // available for manual use via curl. See AccountManager.reload() for
   // upsert semantics.
-  app.post("/admin/reload", async (_req, res) => {
+  app.post("/admin/reload", asyncRoute(async (_req, res) => {
     const reloaded: Record<string, unknown> = {};
     for (const p of registry.all()) {
       try {
@@ -355,7 +359,7 @@ export function createServer(
       reloaded,
       generated_at: new Date().toISOString(),
     });
-  });
+  }));
 
   // Ollama-compatible facade (/api/*), translated onto /v1. Opt-in via
   // `ollama-facade: true`. Clients must send "Authorization: Bearer <key>".
@@ -385,10 +389,11 @@ export function createServer(
 
   app.use(["/v1", "/codex", "/backend-api/codex"], requireApiKey);
   app.use(["/v1", "/codex", "/backend-api/codex"], statsFinishMiddleware);
+  app.use(["/v1", "/codex", "/backend-api/codex"], jsonBody);
   // Rewrite an aliased `model` to its real id before any handler sees it; responses carry the alias back.
   const modelAliases = config["model-aliases"] ?? {};
   app.use(["/v1", "/codex", "/backend-api/codex"], modelAliasMiddleware(modelAliases));
-  app.get("/v1/models", async (_req, res) => {
+  app.get("/v1/models", asyncRoute(async (_req, res) => {
     const created = Math.floor(Date.now() / 1000);
     const providers = registry.withAccounts();
     const lists = await Promise.all(providers.map((p) => p.listModels()));
@@ -412,45 +417,52 @@ export function createServer(
       if (t && !byId.has(name)) data.push({ ...t, id: name });
     }
     res.json({ object: "list", data });
-  });
+  }));
+
+  // Every POST route below goes through asyncRoute: a rejected handler answers 500
+  // instead of stopping the process (Express 4 ignores async rejections).
+  const post = (path: string, ...handlers: express.RequestHandler[]) =>
+    app.post(path, ...handlers.map((h) => asyncRoute(h)));
 
   // Routes — OpenAI compatible
   // Combos (model-combos): replayed member by member until one serves; unchanged handlers without combos.
-  app.post(
+  post(
     "/v1/chat/completions",
     withCombos(combos, createChatCompletionsHandler(config, registry)),
   );
-  app.post("/v1/responses", withCombos(combos, createResponsesHandler(config, registry)));
-  app.post(
+  post("/v1/responses", withCombos(combos, createResponsesHandler(config, registry)));
+  post(
     "/v1/responses/compact",
     createResponsesCompactHandler(config, registry),
   );
-  app.post(
+  post(
     "/codex/responses/compact",
     createResponsesCompactHandler(config, registry),
   );
-  app.post(
+  post(
     "/backend-api/codex/responses/compact",
     createResponsesCompactHandler(config, registry),
   );
 
   // Routes — Anthropic native passthrough
-  app.post("/v1/messages", withCombos(combos, createMessagesHandler(config, registry)));
-  app.post(
+  post("/v1/messages", withCombos(combos, createMessagesHandler(config, registry)));
+  post(
     "/v1/messages/count_tokens",
     withCombos(combos, createCountTokensHandler(config, registry), { firstMemberOnly: true }),
   );
 
   // Routes — Mistral-only (FIM, embeddings, OCR, audio), relayed as is
-  app.post("/v1/fim/completions", createMistralExtraHandler("fim", config, registry));
-  app.post("/v1/embeddings", createMistralExtraHandler("embeddings", config, registry));
-  app.post("/v1/ocr", createMistralExtraHandler("ocr", config, registry));
-  app.post(
+  post("/v1/fim/completions", createMistralExtraHandler("fim", config, registry));
+  post("/v1/embeddings", createMistralExtraHandler("embeddings", config, registry));
+  post("/v1/ocr", createMistralExtraHandler("ocr", config, registry));
+  post(
     "/v1/audio/transcriptions",
     express.raw({ type: "multipart/form-data", limit: config["body-limit"] }),
     createMistralExtraHandler("transcriptions", config, registry),
   );
-  app.post("/v1/audio/speech", createMistralExtraHandler("speech", config, registry));
+  post("/v1/audio/speech", createMistralExtraHandler("speech", config, registry));
+
+  app.use(jsonErrorHandler);
 
   return app;
 }
