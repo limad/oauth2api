@@ -38,6 +38,13 @@ function mediaBlock(mime: string, source: any): any {
   throw new GeminiNativeError(`${mime} content is not supported through the Gemini facade`);
 }
 
+/** Names restricting ANY/VALIDATED mode, [] when every declared function is allowed. */
+function allowedNames(cfg: any): string[] {
+  const mode = String(cfg?.mode || "").toUpperCase();
+  if (mode !== "ANY" && mode !== "VALIDATED") return [];
+  return Array.isArray(cfg?.allowedFunctionNames) ? cfg.allowedFunctionNames.map(String) : [];
+}
+
 function toolChoice(cfg: any): any {
   const mode = String(cfg?.mode || "").toUpperCase();
   const names: string[] = Array.isArray(cfg?.allowedFunctionNames) ? cfg.allowedFunctionNames : [];
@@ -139,8 +146,16 @@ export function geminiToAnthropicRequest(model: string, body: any, stream: boole
     // googleSearch / codeExecution / urlContext: Google-only tools, not carried over.
   }
   if (tools.length) {
-    out.tools = tools;
-    const tc = toolChoice(body?.toolConfig?.functionCallingConfig);
+    const fcc = body?.toolConfig?.functionCallingConfig;
+    const allowed = allowedNames(fcc);
+    // Anthropic tool_choice names a single tool at most: with several allowed
+    // names, only those declarations are sent so the excluded ones stay out.
+    const kept = allowed.length > 1 ? tools.filter((t) => allowed.includes(t.name)) : tools;
+    if (!kept.length) {
+      throw new GeminiNativeError("allowedFunctionNames matches no declared function");
+    }
+    out.tools = kept;
+    const tc = toolChoice(fcc);
     if (tc) out.tool_choice = tc;
   }
   return out;
@@ -266,9 +281,14 @@ export function makeGeminiStreamConverter(model: string) {
       }
       return [];
     },
-    /** Last chunk if the stream ended without message_stop. */
+    /**
+     * Called once the upstream stream is over. Without message_stop the
+     * answer was cut: report an error instead of a successful finish.
+     */
     end(): any[] {
-      return done ? [] : [final()];
+      if (done) return [];
+      done = true;
+      return [googleError(502, "upstream stream ended before completion")];
     },
   };
 }

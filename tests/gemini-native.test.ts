@@ -126,8 +126,32 @@ test("gemini-native: Anthropic SSE -> Gemini stream chunks", () => {
   assert.equal(chunks[2].candidates[0].finishReason, "STOP");
   assert.deepEqual(chunks[2].usageMetadata, { promptTokenCount: 7, candidatesTokenCount: 4, totalTokenCount: 11 });
   assert.deepEqual(conv.end(), []);
-  // stream cut before message_stop: end() still closes it
+  // stream cut before message_stop: end() reports an error, never a STOP finish
   const cut = makeGeminiStreamConverter("m");
   cut.push("message_start", { type: "message_start", message: { usage: { input_tokens: 1 } } });
-  assert.equal(cut.end()[0].candidates[0].finishReason, "STOP");
+  cut.push("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "par" } });
+  const tail = cut.end();
+  assert.equal(tail.length, 1);
+  assert.equal(tail[0].candidates, undefined);
+  assert.equal(tail[0].error.code, 502);
+  assert.deepEqual(cut.end(), []);
+});
+
+test("gemini-native: several allowedFunctionNames keep only those declarations (codex audit N2)", () => {
+  const decl = (name: string) => ({ name, parameters: { type: "OBJECT", properties: {} } });
+  const body = (names: string[]) => ({
+    contents: [{ role: "user", parts: [{ text: "go" }] }],
+    tools: [{ functionDeclarations: [decl("A"), decl("B"), decl("C")] }],
+    toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: names } },
+  });
+  const out = geminiToAnthropicRequest("m", body(["A", "B"]), false);
+  assert.deepEqual(out.tool_choice, { type: "any" });
+  assert.deepEqual(out.tools.map((t: any) => t.name), ["A", "B"]);
+  // a single name keeps every declaration (tool_choice already pins it)
+  assert.deepEqual(geminiToAnthropicRequest("m", body(["C"]), false).tools.map((t: any) => t.name), ["A", "B", "C"]);
+  // AUTO ignores the list
+  const auto = body(["A", "B"]);
+  (auto.toolConfig.functionCallingConfig as any).mode = "AUTO";
+  assert.equal(geminiToAnthropicRequest("m", auto, false).tools.length, 3);
+  assert.throws(() => geminiToAnthropicRequest("m", body(["X", "Y"]), false), /matches no declared function/);
 });

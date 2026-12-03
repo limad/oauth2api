@@ -4,6 +4,7 @@ import { createMistralExtraHandler } from "./handlers/extra-endpoints";
 import express from "express";
 import { asyncRoute, jsonErrorHandler } from "./utils/async-route";
 import net from "net";
+import crypto from "crypto";
 import { Config, isDebugLevel } from "./config";
 import { ProviderRegistry } from "./providers/registry";
 import { extractApiKey, hashApiKey } from "./utils/common";
@@ -22,6 +23,7 @@ import {
   createOllamaRouter,
   INTERNAL_HEADER,
   INTERNAL_SECRET,
+  CLIENT_IP_HEADER,
 } from "./handlers/ollama";
 import { createGeminiNativeRouter, geminiApiKeyHeader } from "./handlers/gemini-native";
 
@@ -105,6 +107,15 @@ export function createServer(
   statsRecorder?: StatsRecorder,
 ): express.Application {
   const app = express();
+  app.disable("x-powered-by");
+  // Keys compared through fixed-length digests in constant time (no early exit on a prefix match).
+  const keyDigests = [...config["api-keys"]].map((k) => crypto.createHash("sha256").update(k).digest());
+  const isValidKey = (key: string): boolean => {
+    const d = crypto.createHash("sha256").update(key).digest();
+    let ok = false;
+    for (const k of keyDigests) ok = crypto.timingSafeEqual(d, k) || ok;
+    return ok;
+  };
   const exposeModel = compileModelFilter(config["expose-models"]);
   const combos: ComboTable = new Map(Object.entries(config["model-combos"] ?? {}));
 
@@ -142,6 +153,8 @@ export function createServer(
   const LOCALHOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
   app.use((_req, res, next) => {
     const origin = _req.headers.origin;
+    // The allowed origin depends on the request: caches must key on it.
+    res.vary("Origin");
     if (origin && LOCALHOST_RE.test(origin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
     }
@@ -158,7 +171,7 @@ export function createServer(
   });
 
   // Rate limiting middleware
-  app.use(["/v1", "/api", "/v1beta"], (req, res, next) => {
+  app.use(["/v1", "/api", "/v1beta", "/codex", "/backend-api/codex"], (req, res, next) => {
     // Calls made by the Ollama facade to our own /v1 are already rate-limited
     // once on /api with the real client IP.
     if (req.header(INTERNAL_HEADER) === INTERNAL_SECRET) {
@@ -186,7 +199,7 @@ export function createServer(
       res.status(401).json({ error: { message: "Missing API key" } });
       return;
     }
-    const valid = config["api-keys"].has(key);
+    const valid = isValidKey(key);
     if (!valid) {
       res.status(403).json({ error: { message: "Invalid API key" } });
       return;
@@ -195,7 +208,10 @@ export function createServer(
     // request even if the downstream handler aborts before filling in the
     // upstream account / model / usage fields.
     if (statsRecorder) {
-      const ip = req.ip || req.socket.remoteAddress || "unknown";
+      // A facade's internal call (Ollama /api, Gemini /v1beta) carries the real client IP.
+      const internalIp =
+        req.header(INTERNAL_HEADER) === INTERNAL_SECRET ? req.header(CLIENT_IP_HEADER) : undefined;
+      const ip = internalIp || req.ip || req.socket.remoteAddress || "unknown";
       const ua = (req.headers["user-agent"] as string) || "";
       res.locals.stats = {
         apiKeyHash: hashApiKey(key),
@@ -384,7 +400,8 @@ export function createServer(
     app.use(
       "/api",
       requireApiKey,
-      statsFinishMiddleware,
+      // No statsFinishMiddleware: chat/generate are recorded once by their
+      // internal /v1 call (as for /v1beta), with the client IP carried over.
       // Ollama clients (and plain `curl -d`) don't always send a JSON content-type.
       express.json({ limit: config["body-limit"], type: () => true }),
       createOllamaRouter(),

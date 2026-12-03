@@ -249,7 +249,8 @@ export function loadConfig(configPath?: string): Config {
     fs.writeFileSync(filePath, yaml.dump(raw, { lineWidth: -1 }), {
       mode: 0o600,
     });
-    console.log(`\nGenerated API key (saved to ${filePath}):\n\n  ${key}\n`);
+    // The key itself stays out of the logs: read it from the config file.
+    console.log(`\nGenerated API key ${key.slice(0, 7)}… saved to ${filePath}\n`);
   }
 
   return { ...raw, "api-keys": new Set(raw["api-keys"]) };

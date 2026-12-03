@@ -11,6 +11,7 @@ import { runVibeBrowserLogin, mistralTokenFromKey } from "./auth/mistral/vibe-lo
 import { applyAccountStrategies, buildRegistry, ProviderRegistry } from "./providers/registry";
 import { createServer } from "./server";
 import { notifyServerReload } from "./utils/notify-reload";
+import { argValue } from "./utils/cli-args";
 import { StatsRecorder } from "./stats/recorder";
 
 function prompt(question: string): Promise<string> {
@@ -160,6 +161,7 @@ async function doLogin(
     const result = await waitForCallback({
       port: provider.oauth.callbackPort,
       callbackPath: provider.oauth.callbackPath,
+      expectedState: state,
     });
     code = result.code;
     returnedState = result.state;
@@ -179,11 +181,7 @@ async function doLogin(
   await notifyServerReload(config);
 }
 
-async function startServer(): Promise<void> {
-  const configPath = process.argv
-    .find((a) => a.startsWith("--config="))
-    ?.split("=")[1];
-  const config = loadConfig(configPath);
+async function startServer(config: Config): Promise<void> {
   const authDir = resolveAuthDir(config["auth-dir"]);
 
   const registry = buildRegistry(authDir);
@@ -279,16 +277,14 @@ async function main(): Promise<void> {
     console.error(`[unhandledRejection] ${reason?.stack || reason}`);
   });
   const args = process.argv.slice(2);
-  const configPath = args.find((a) => a.startsWith("--config="))?.split("=")[1];
+  const configPath = argValue(args, "--config");
   const config = loadConfig(configPath);
   const authDir = resolveAuthDir(config["auth-dir"]);
 
   if (args.includes("--login")) {
     const manual = args.includes("--manual");
     const providerId = parseProviderArg(args);
-    const cursorStorage = args
-      .find((a) => a.startsWith("--cursor-storage="))
-      ?.split("=", 2)[1];
+    const cursorStorage = argValue(args, "--cursor-storage");
     const registry = buildRegistry(authDir);
     for (const p of registry.all()) p.manager.load();
     if (providerId === "cursor") {
@@ -303,7 +299,7 @@ async function main(): Promise<void> {
       await doLogin(config, registry, providerId, manual);
     }
   } else {
-    await startServer();
+    await startServer(config);
   }
 }
 

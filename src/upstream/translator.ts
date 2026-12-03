@@ -438,7 +438,9 @@ export function openaiToAnthropic(body: any): any {
   }
 
   if (systemParts.length) anthropicBody.system = systemParts;
-  anthropicBody.messages = messages;
+  // Parallel tool results arrive as one `tool` message each: Anthropic wants
+  // them in the single user turn that follows the tool_use turn.
+  anthropicBody.messages = mergeToolTurns(messages);
 
   if (body.tools) anthropicBody.tools = convertChatTools(body.tools);
   if (body.tool_choice) {
