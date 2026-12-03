@@ -767,10 +767,17 @@ export class AccountManager {
       const refreshed = await this.refreshFn(acct.token.refreshToken);
       const refreshAt = new Date().toISOString();
       // Compose the new token preserving fields the provider may not return.
+      // Fields a provider leaves undefined on refresh must not erase stored ones.
+      const returned = Object.fromEntries(
+        Object.entries(refreshed).filter(([, v]) => v !== undefined),
+      ) as Partial<TokenData>;
       const newToken: TokenData = {
         ...acct.token,
-        ...refreshed,
-        email: refreshed.email || acct.token.email,
+        ...returned,
+        // The email is the account's key (this.accounts, accountOrder, token file name):
+        // never take it from a refresh, which may answer "unknown" when the provider's
+        // identity lookup fails (e.g. Google userinfo 5xx) and would orphan the account.
+        email: acct.token.email,
         provider: this.provider,
         // Some providers omit accountUuid on refresh — keep the original.
         accountUuid: refreshed.accountUuid || acct.token.accountUuid,

@@ -1,4 +1,5 @@
 import { PKCECodes, TokenData } from "../types";
+import { oauthTimeout } from "../fetch-timeout";
 import { timeout } from "../../utils/common";
 import {
   RefreshTokenExhaustedError,
@@ -67,7 +68,7 @@ interface GoogleUserInfo {
 async function fetchUserInfo(accessToken: string): Promise<GoogleUserInfo> {
   const resp = await fetch(
     "https://www.googleapis.com/oauth2/v3/userinfo",
-    { headers: { Authorization: `Bearer ${accessToken}` } },
+    { headers: { Authorization: `Bearer ${accessToken}` }, signal: oauthTimeout() },
   );
   if (!resp.ok) return {};
   try {
@@ -117,6 +118,7 @@ export async function exchangeGeminiCode(
   try {
     resp = await fetch(TOKEN_URL, {
       method: "POST",
+      signal: oauthTimeout(),
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "authorization_code",
@@ -159,6 +161,7 @@ export async function refreshGeminiTokens(
   try {
     resp = await fetch(TOKEN_URL, {
       method: "POST",
+      signal: oauthTimeout(),
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "refresh_token",

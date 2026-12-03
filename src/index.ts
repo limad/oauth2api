@@ -269,6 +269,11 @@ function assertSupportedNodeVersion(): void {
 
 async function main(): Promise<void> {
   assertSupportedNodeVersion();
+  // Safety net: a stray rejected promise is logged instead of stopping the daemon
+  // (Node's default since v15). Routes already go through asyncRoute.
+  process.on("unhandledRejection", (reason: any) => {
+    console.error(`[unhandledRejection] ${reason?.stack || reason}`);
+  });
   const args = process.argv.slice(2);
   const configPath = args.find((a) => a.startsWith("--config="))?.split("=")[1];
   const config = loadConfig(configPath);

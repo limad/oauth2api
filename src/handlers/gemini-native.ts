@@ -1,4 +1,5 @@
 import express, { Request, Response } from "express";
+import { asyncRoute } from "../utils/async-route";
 import { extractApiKey } from "../utils/common";
 import { readSseEvents } from "../upstream/streaming";
 import {
@@ -120,7 +121,7 @@ async function generate(req: Request, res: Response, model: string, stream: bool
 export function createGeminiNativeRouter(): express.Router {
   const router = express.Router();
 
-  router.get("/models", async (req, res) => {
+  router.get("/models", asyncRoute(async (req, res) => {
     try {
       const r = await fetch(`${baseUrl(req)}/v1/models`, { headers: internalHeaders(req) });
       if (!r.ok) return sendError(res, r.status, await upstreamMessage(r));
@@ -138,12 +139,17 @@ export function createGeminiNativeRouter(): express.Router {
     } catch (err: any) {
       sendError(res, 502, err.message);
     }
-  });
+  }));
 
-  router.post("*", async (req, res) => {
+  router.post("*", asyncRoute(async (req, res) => {
     const m = ACTION_RE.exec(req.path);
     if (!m) return sendError(res, 404, `unknown Gemini route ${req.path}`);
-    const model = decodeURIComponent(m[1]).replace(/^models\//, "");
+    let model: string;
+    try {
+      model = decodeURIComponent(m[1]).replace(/^models\//, "");
+    } catch {
+      return sendError(res, 400, "malformed model name in URL");
+    }
     try {
       if (m[2] === "countTokens") {
         // No upstream counter for most providers: local estimate (~4 chars/token), like /v1/messages/count_tokens.
@@ -156,7 +162,7 @@ export function createGeminiNativeRouter(): express.Router {
     } catch (err: any) {
       sendError(res, 500, err?.message || String(err));
     }
-  });
+  }));
 
   return router;
 }

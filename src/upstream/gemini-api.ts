@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { oauthTimeout } from "../auth/fetch-timeout";
 import { Request } from "express";
 import { extractApiKey, hashApiKey } from "../utils/common";
 import { Config } from "../config";
@@ -106,6 +107,7 @@ async function postWithFallback<T>(
     try {
       const resp = await fetch(methodUrl(base, method), {
         method: "POST",
+        signal: oauthTimeout(),
         headers: authHeaders(accessToken),
         body: JSON.stringify(body),
       });
@@ -232,6 +234,7 @@ export async function resolveGeminiProject(
     await new Promise((r) => setTimeout(r, 5000));
     const resp = await fetch(`${base}/${lro.name}`, {
       method: "GET",
+      signal: oauthTimeout(),
       headers: authHeaders(accessToken),
     });
     if (!resp.ok) {
