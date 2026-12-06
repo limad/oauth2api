@@ -501,6 +501,12 @@ export async function proxyWithRetry(
             ? Date.now() + MAX_RESET_HINT_MS
             : accountResetAt(manager.provider, lastStatus, upstream.headers, lastErrBody),
         );
+        // TOS_VIOLATION: never fail over. The other accounts of the provider share
+        // what got this one flagged; trying them only risks their suspension too.
+        if (tosViolation) {
+          manager.suspendProvider(account.token.email, Date.now() + MAX_RESET_HINT_MS);
+          break;
+        }
         // 403 is not retried on the same account, but the account is now paused:
         // another one may serve the request.
         if (lastStatus === 403 && canFailOver(attempt, accountFilter)) continue;

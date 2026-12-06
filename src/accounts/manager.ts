@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { ProviderId, TokenData } from "../auth/types";
 import fs from "fs";
+import path from "path";
 import { saveToken, loadAllTokens, tokenFilePath } from "../auth/token-storage";
 import { getDeviceId } from "../utils/common";
 import { RefreshTokenExhaustedError } from "../auth/refresh-errors";
@@ -194,6 +195,19 @@ export const ACCOUNT_STRATEGIES: readonly AccountStrategy[] = ["sticky", "fill-f
 /** Upper bound of a pause taken from an upstream reset hint (guards against a bogus date). */
 export const MAX_RESET_HINT_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** lastError of the accounts paused because another account of the provider got TOS_VIOLATION. */
+export const PROVIDER_SUSPENDED_ERROR = "forbidden: provider paused after TOS_VIOLATION on another account";
+
+/**
+ * Provider-wide pause after a Google TOS_VIOLATION, persisted in the auth dir as
+ * `.suspended-<provider>.json` (a dot file: never read as a token, see loadAllTokens).
+ */
+export interface ProviderSuspension {
+  email: string;
+  at: string;
+  until: number;
+}
+
 const STICKY_MIN_MS = 20 * 60 * 1000; // 20 minutes
 const STICKY_MAX_MS = 60 * 60 * 1000; // 60 minutes
 
@@ -260,6 +274,7 @@ export class AccountManager {
   private refreshPolicy: RefreshPolicy;
   private reloadPromise: Promise<ReloadStats> | null = null;
   private strategy: AccountStrategy = "sticky";
+  private suspension: ProviderSuspension | null = null;
 
   constructor(authDir: string, opts: AccountManagerOptions) {
     this.authDir = authDir;
@@ -285,6 +300,101 @@ export class AccountManager {
       this.accountOrder.push(token.email);
     }
     console.log(`[${this.provider}] loaded ${this.accounts.size} account(s)`);
+    this.restoreSuspension();
+  }
+
+  /**
+   * Google suspended `email` (403 TOS_VIOLATION). Its other accounts share the
+   * client, the IP and the usage pattern that got it flagged: pause them all
+   * until `untilMs` (capped at MAX_RESET_HINT_MS) so no request reaches Google
+   * from this provider, and persist the pause so a daemon restart keeps it.
+   * Lifted by a re-login of `email` (addAccount or reload with a new token),
+   * by deleting the file before a restart, or when `untilMs` is reached.
+   */
+  suspendProvider(email: string, untilMs: number): void {
+    const until = Math.min(untilMs, Date.now() + MAX_RESET_HINT_MS);
+    this.suspension = { email, at: new Date().toISOString(), until };
+    this.applySuspension();
+    const file = this.suspensionPath();
+    const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(this.suspension), { mode: 0o600 });
+      fs.renameSync(tmp, file);
+    } catch (err: any) {
+      try {
+        fs.unlinkSync(tmp);
+      } catch {
+        /* never created */
+      }
+      console.error(`[${this.provider}] could not persist the provider pause: ${err?.message || err}`);
+    }
+    console.error(
+      `[${this.provider}] all ${this.accounts.size} account(s) paused until ${new Date(until).toISOString()}: TOS_VIOLATION on ${email}`,
+    );
+  }
+
+  getSuspension(): ProviderSuspension | null {
+    if (this.suspension && this.suspension.until <= Date.now()) this.suspension = null;
+    return this.suspension;
+  }
+
+  private suspensionPath(): string {
+    return path.join(this.authDir, `.suspended-${this.provider}.json`);
+  }
+
+  private applySuspension(): void {
+    const s = this.suspension;
+    if (!s) return;
+    for (const acct of this.accounts.values()) {
+      acct.cooldownUntil = Math.max(acct.cooldownUntil, s.until);
+      acct.lastFailureKind = "forbidden";
+      if (acct.token.email === s.email) {
+        acct.lastError = "forbidden: TOS_VIOLATION";
+      } else {
+        acct.lastError = PROVIDER_SUSPENDED_ERROR;
+      }
+    }
+  }
+
+  private restoreSuspension(): void {
+    const file = this.suspensionPath();
+    if (!fs.existsSync(file)) return;
+    try {
+      const s = JSON.parse(fs.readFileSync(file, "utf-8")) as ProviderSuspension;
+      if (typeof s?.email !== "string" || !Number.isFinite(s?.until)) throw new Error("bad format");
+      if (s.until <= Date.now()) {
+        fs.unlinkSync(file);
+        return;
+      }
+      this.suspension = { email: s.email, at: String(s.at || ""), until: Math.min(s.until, Date.now() + MAX_RESET_HINT_MS) };
+      this.applySuspension();
+      console.error(
+        `[${this.provider}] provider still paused until ${new Date(this.suspension.until).toISOString()} (TOS_VIOLATION on ${s.email})`,
+      );
+    } catch (err: any) {
+      // Unreadable file: keep it for the operator, do not guess a pause.
+      console.error(`[${this.provider}] unreadable ${path.basename(file)}: ${err?.message || err}`);
+    }
+  }
+
+  /** A new token for the suspended account (re-login after an appeal) lifts the provider pause. */
+  private liftSuspensionFor(email: string): void {
+    if (!this.suspension || this.suspension.email !== email) return;
+    for (const acct of this.accounts.values()) {
+      if (acct.lastError !== PROVIDER_SUSPENDED_ERROR) continue;
+      acct.cooldownUntil = 0;
+      acct.failureCount = 0;
+      acct.lastFailureKind = null;
+      acct.lastError = null;
+      acct.lastFailureAt = null;
+    }
+    this.suspension = null;
+    try {
+      fs.unlinkSync(this.suspensionPath());
+    } catch {
+      /* already gone */
+    }
+    console.log(`[${this.provider}] provider pause lifted: ${email} logged in again`);
   }
 
   /**
@@ -360,6 +470,7 @@ export class AccountManager {
       existing.lastError = null;
       existing.lastFailureAt = null;
       stats.updated.push(token.email);
+      this.liftSuspensionFor(token.email);
     }
 
     // Only a missing file drops an account: a file that exists but failed to
@@ -401,6 +512,7 @@ export class AccountManager {
       existing.lastFailureAt = null;
       existing.lastSuccessAt = new Date().toISOString();
       existing.lastRefreshAt = new Date().toISOString();
+      this.liftSuspensionFor(token.email);
     } else {
       const state = this.createAccountState(token);
       state.lastSuccessAt = new Date().toISOString();

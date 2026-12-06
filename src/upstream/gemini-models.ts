@@ -124,6 +124,8 @@ export class GeminiCatalog {
   }
 
   async refresh(): Promise<void> {
+    // Provider paused after a Google TOS_VIOLATION: no call at all, even a model list.
+    if (this.manager.getSuspension()) return;
     const accounts = this.manager.getAllAccounts();
     if (accounts.length === 0) return;
 
