@@ -209,11 +209,11 @@ test("TOS_VIOLATION signature: 403 + google.rpc.ErrorInfo reason only", () => {
   assert.equal(isGoogleTosViolation(403, "not json"), false);
 });
 
-test("proxyWithRetry: 403 TOS_VIOLATION pauses the account for MAX_RESET_HINT_MS, plain 403 keeps the short backoff", () =>
+test("proxyWithRetry: 403 TOS_VIOLATION pauses the account for MAX_RESET_HINT_MS, no failover", () =>
   withManager(["a@x", "b@x"], async (m) => {
-    // Since the 2026-12-03 audit (H4) a 403 fails over to the next account within
-    // the same request: a@x answers TOS_VIOLATION, b@x a plain 403.
-    const plainBody = JSON.stringify({ error: { code: 403, status: "PERMISSION_DENIED", message: "nope" } });
+    // Since 2026-12-06 a TOS_VIOLATION never fails over (the 2026-12-03 H4 failover
+    // stays for plain 403s): the whole provider is paused instead, see
+    // tos-provider-pause.test.ts.
     const calls: string[] = [];
     const resp = mockResponse();
     const before = Date.now();
@@ -221,18 +221,15 @@ test("proxyWithRetry: 403 TOS_VIOLATION pauses the account for MAX_RESET_HINT_MS
       manager: m,
       upstream: async (account) => {
         calls.push(account.token.email);
-        return new Response(account.token.email === "a@x" ? tosBody : plainBody, { status: 403 });
+        return new Response(tosBody, { status: 403 });
       },
       success: async () => assert.fail("not a success"),
     });
     assert.equal(resp.statusCode, 403);
-    assert.deepEqual(calls, ["a@x", "b@x"]);
-    const tos = m.getSnapshots().find((s) => s.lastError?.includes("TOS_VIOLATION"))!;
+    assert.equal(calls.length, 1, "a single attempt");
+    const tos = m.getSnapshots().find((s) => s.lastError?.includes("TOS_VIOLATION") && s.email === calls[0])!;
     assert.ok(tos, "lastError names TOS_VIOLATION");
-    assert.equal(tos.email, "a@x");
     assert.ok(tos.cooldownUntil - before >= MAX_RESET_HINT_MS - 5_000);
-    const plain = m.getSnapshots().find((s) => s.email === "b@x")!;
-    assert.ok(plain.cooldownUntil > 0 && plain.cooldownUntil - Date.now() <= 10 * 60_000 + 5_000);
   }));
 
 // ── 3. adaptive thinking -> Gemini thinkingConfig ──
