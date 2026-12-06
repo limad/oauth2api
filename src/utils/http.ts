@@ -151,6 +151,7 @@ const FAILURE_RESPONSES: Record<
   forbidden: { status: 503, message: "Configured account is forbidden" },
   server: { status: 503, message: "Upstream server temporarily unavailable" },
   network: { status: 503, message: "Upstream network temporarily unavailable" },
+  paused: { status: 503, message: "Configured account is paused by the operator" },
 };
 
 function statsContext(resp: ExpressResponse): any {
