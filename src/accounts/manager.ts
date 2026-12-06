@@ -34,7 +34,9 @@ export type AccountFailureKind =
   | "auth"
   | "forbidden"
   | "server"
-  | "network";
+  | "network"
+  /** Paused by the operator (`.paused-<provider>.json`): never chosen, never refreshed. */
+  | "paused";
 
 const FAILURE_BACKOFF: Record<
   AccountFailureKind,
@@ -45,6 +47,8 @@ const FAILURE_BACKOFF: Record<
   forbidden: { baseMs: 10 * 60 * 1000, maxMs: 60 * 60 * 1000 },
   server: { baseMs: 5 * 1000, maxMs: 5 * 60 * 1000 },
   network: { baseMs: 5 * 1000, maxMs: 5 * 60 * 1000 },
+  // Never recorded as a failure (an operator pause is not an upstream answer).
+  paused: { baseMs: 0, maxMs: 0 },
 };
 
 export interface UsageData {
@@ -147,6 +151,8 @@ interface AccountState {
 export interface AccountSnapshot {
   email: string;
   available: boolean;
+  /** Paused by the operator (`.paused-<provider>.json`). */
+  paused: boolean;
   cooldownUntil: number;
   failureCount: number;
   lastError: string | null;
@@ -222,6 +228,7 @@ const FAILURE_PRIORITY: Record<AccountFailureKind, number> = {
   network: 2,
   forbidden: 3,
   auth: 4,
+  paused: 5,
 };
 
 export type RefreshFn = (refreshToken: string) => Promise<TokenData>;
@@ -275,6 +282,8 @@ export class AccountManager {
   private reloadPromise: Promise<ReloadStats> | null = null;
   private strategy: AccountStrategy = "sticky";
   private suspension: ProviderSuspension | null = null;
+  /** Emails paused by the operator, read from `.paused-<provider>.json`. */
+  private paused = new Set<string>();
 
   constructor(authDir: string, opts: AccountManagerOptions) {
     this.authDir = authDir;
@@ -301,6 +310,50 @@ export class AccountManager {
     }
     console.log(`[${this.provider}] loaded ${this.accounts.size} account(s)`);
     this.restoreSuspension();
+    this.loadPaused();
+  }
+
+  /**
+   * Operator pause, per account: `<auth-dir>/.paused-<provider>.json` =
+   * `{"emails": ["a@b.c", ...]}` (a dot file: never read as a token). A paused
+   * account is never chosen (not even through `x-oauth2api-profile`), its token
+   * is not refreshed and no catalogue call is made with it, so nothing reaches
+   * the upstream on its behalf. Its token stays on disk: resuming needs no
+   * re-login. Read at start and on every reload (POST /admin/reload).
+   */
+  private loadPaused(): void {
+    const file = this.pausedPath();
+    const next = new Set<string>();
+    if (fs.existsSync(file)) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(file, "utf-8"));
+        if (!Array.isArray(raw?.emails)) throw new Error("bad format");
+        for (const e of raw.emails) if (typeof e === "string" && e) next.add(e);
+      } catch (err: any) {
+        // Unreadable file: keep the previous pauses rather than resuming everything.
+        console.error(`[${this.provider}] unreadable ${path.basename(file)}: ${err?.message || err}`);
+        return;
+      }
+    }
+    const before = [...this.paused].sort().join(",");
+    this.paused = next;
+    const after = [...next].sort().join(",");
+    if (before !== after) {
+      console.log(`[${this.provider}] paused account(s): ${after || "none"}`);
+    }
+  }
+
+  private pausedPath(): string {
+    return path.join(this.authDir, `.paused-${this.provider}.json`);
+  }
+
+  isPaused(email: string): boolean {
+    return this.paused.has(email);
+  }
+
+  /** Not paused and not in cooldown. */
+  private usable(email: string, now: number): boolean {
+    return this.accounts.get(email)!.cooldownUntil <= now && !this.paused.has(email);
   }
 
   /**
@@ -489,6 +542,8 @@ export class AccountManager {
       if (this.lastUsedIndex < 0) this.stickyUntil = 0;
     }
 
+    this.loadPaused();
+
     console.log(
       `[${this.provider}] reload: +${stats.added.length} added, ${stats.updated.length} updated, ${stats.unchanged.length} unchanged, -${stats.removed.length} removed`,
     );
@@ -538,6 +593,9 @@ export class AccountManager {
     }
     const acct = this.accounts.get(email)!;
     const now = Date.now();
+    if (this.paused.has(email)) {
+      return { account: null, failureKind: "paused", retryAfterMs: null };
+    }
     if (acct.cooldownUntil > now) {
       const kind = acct.lastFailureKind ?? "network";
       return {
@@ -573,7 +631,7 @@ export class AccountManager {
       const sorted = [...this.accountOrder].sort();
       for (const email of sorted) {
         const acct = this.accounts.get(email)!;
-        if (acct.cooldownUntil <= now && allowed(email)) {
+        if (this.usable(email, now) && allowed(email)) {
           this.lastUsedIndex = this.accountOrder.indexOf(email);
           return {
             account: buildAvailableAccount(this.authDir, email, acct.token, this.provider),
@@ -587,7 +645,7 @@ export class AccountManager {
     if (this.lastUsedIndex >= 0 && now < this.stickyUntil) {
       const email = this.accountOrder[this.lastUsedIndex];
       const acct = this.accounts.get(email)!;
-      if (acct.cooldownUntil <= now && allowed(email)) {
+      if (this.usable(email, now) && allowed(email)) {
         return {
           account: buildAvailableAccount(
             this.authDir,
@@ -605,7 +663,7 @@ export class AccountManager {
       const idx = (startIdx + i) % count;
       const email = this.accountOrder[idx];
       const acct = this.accounts.get(email)!;
-      if (acct.cooldownUntil <= now && allowed(email)) {
+      if (this.usable(email, now) && allowed(email)) {
         this.lastUsedIndex = idx;
         this.stickyUntil = now + randomStickyDuration();
         return {
@@ -631,8 +689,7 @@ export class AccountManager {
       accept && this.accountOrder.some((e) => accept(e)) ? accept : undefined;
     const now = Date.now();
     return this.accountOrder.some(
-      (email) =>
-        this.accounts.get(email)!.cooldownUntil <= now && (!filter || filter(email)),
+      (email) => this.usable(email, now) && (!filter || filter(email)),
     );
   }
 
@@ -645,7 +702,11 @@ export class AccountManager {
     allowed: (email: string) => boolean = () => true,
   ): AccountResult {
     const eligible = this.accountOrder.filter((e) => allowed(e));
-    const order = eligible.length ? eligible : this.accountOrder;
+    // Paused accounts give no reason or Retry-After: they will not come back on their own.
+    const order = (eligible.length ? eligible : this.accountOrder).filter((e) => !this.paused.has(e));
+    if (order.length === 0) {
+      return { account: null, failureKind: "paused", retryAfterMs: null };
+    }
     const firstAcct = this.accounts.get(order[0])!;
     let bestKind: AccountFailureKind = firstAcct.lastFailureKind ?? "network";
     let bestRemainingMs = Math.max(0, firstAcct.cooldownUntil - now);
@@ -760,7 +821,8 @@ export class AccountManager {
     for (const acct of this.accounts.values()) {
       snapshots.push({
         email: acct.token.email,
-        available: acct.cooldownUntil <= now,
+        available: acct.cooldownUntil <= now && !this.paused.has(acct.token.email),
+        paused: this.paused.has(acct.token.email),
         cooldownUntil: acct.cooldownUntil,
         failureCount: acct.failureCount,
         lastError: acct.lastError,
@@ -873,6 +935,8 @@ export class AccountManager {
     // achieves nothing but log noise and extra load on the provider — wait
     // out the cooldown before trying again.
     if (acct.cooldownUntil > now) return false;
+    // Paused by the operator: no refresh call either (the token is renewed on resume).
+    if (this.paused.has(acct.token.email)) return false;
     const policy = this.refreshPolicy;
     if (policy.kind === "expires-lead") {
       const expiresAt = new Date(acct.token.expiresAt).getTime();

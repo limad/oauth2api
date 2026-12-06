@@ -126,7 +126,8 @@ export class GeminiCatalog {
   async refresh(): Promise<void> {
     // Provider paused after a Google TOS_VIOLATION: no call at all, even a model list.
     if (this.manager.getSuspension()) return;
-    const accounts = this.manager.getAllAccounts();
+    // Accounts paused by the operator: no call on their behalf, even a model list.
+    const accounts = this.manager.getAllAccounts().filter((a) => !this.manager.isPaused(a.token.email));
     if (accounts.length === 0) return;
 
     // Merge model catalogues from all connected accounts so that models
