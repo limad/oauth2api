@@ -1,3 +1,11 @@
+import {
+  POLICY_HEADER,
+  RUN_ID_HEADER,
+  SUPPORTED_POLICIES,
+  initRequestPolicy,
+  parsePolicy,
+  parseRunId,
+} from "./utils/request-policy";
 import { modelAliasMiddleware } from "./utils/model-echo";
 import { ComboTable, dropShadowingCombos, withCombos } from "./utils/combo";
 import { createMistralExtraHandler } from "./handlers/extra-endpoints";
@@ -205,6 +213,19 @@ export function createServer(
       res.status(403).json({ error: { message: "Invalid API key" } });
       return;
     }
+    // Retry policy asked by the client (X-Oauth2Api-Policy): an unknown one is refused.
+    const policy = parsePolicy(req.header(POLICY_HEADER));
+    if (!policy) {
+      res.status(400).json({
+        error: {
+          message: `Unsupported request policy: ${String(req.header(POLICY_HEADER)).slice(0, 40)} (supported: ${SUPPORTED_POLICIES.join(", ")})`,
+          type: "unsupported_request_policy",
+        },
+      });
+      return;
+    }
+    const runId = parseRunId(req.header(RUN_ID_HEADER));
+    initRequestPolicy(res, policy, runId);
     // Seed res.locals.stats so the stats-finish middleware can record this
     // request even if the downstream handler aborts before filling in the
     // upstream account / model / usage fields.
@@ -225,6 +246,7 @@ export function createServer(
         accountEmail: null,
         usage: null,
         failureKind: null,
+        ...(runId ? { runId } : {}),
       };
     }
     next();
@@ -258,6 +280,7 @@ export function createServer(
             failureKind: string | null;
             combo?: string;
             comboTried?: { model: string; status: number; kind: string }[];
+            runId?: string;
           }
         | undefined;
       if (!ctx) return;
@@ -278,6 +301,7 @@ export function createServer(
         latencyMs: Date.now() - ctx.startedAt,
         usage: ctx.usage,
         ...(ctx.combo ? { combo: ctx.combo, comboTried: ctx.comboTried ?? [] } : {}),
+        ...(ctx.runId ? { runId: ctx.runId } : {}),
       });
     };
     res.on("finish", () => recordStats());

@@ -9,6 +9,7 @@ import {
 import { ProviderId } from "../auth/types";
 import { Config, isDebugLevel } from "../config";
 import { comboFallbackKind, deferToNextComboMember } from "./combo";
+import { noteAttempt, noteRequestError, requestPolicy } from "./request-policy";
 
 export const MAX_RETRIES = 3;
 export const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
@@ -175,6 +176,7 @@ export function accountUnavailable(
 ): void {
   const { failureKind, retryAfterMs } = result;
   tagStatsFailure(resp, failureKind || "no_account", provider);
+  noteRequestError(resp, failureKind || "no_account");
   // Combo: every account of this member is paused (or none is loaded): next member, no upstream call.
   const status = failureKind ? FAILURE_RESPONSES[failureKind].status : 503;
   if (deferToNextComboMember(resp, status, failureKind || "no_account")) return;
@@ -264,7 +266,14 @@ export async function proxyWithRetry(
   options: ProxyOptions,
 ): Promise<void> {
   const { manager } = options;
-  const maxRetries = options.maxRetries ?? MAX_RETRIES;
+  // jeeai-v1 (see request-policy.ts): at most two upstream calls, no failover after
+  // 401/403, one rotation after a quota 429, one same-account retry after 5xx/network.
+  const strict = requestPolicy(resp) === "jeeai-v1";
+  const maxRetries = strict ? 2 : options.maxRetries ?? MAX_RETRIES;
+  let lastFailure: string | null = null;
+  // jeeai-v1: account to call again (5xx, network, refreshed 401), and accounts already called.
+  let retrySame: AvailableAccount | null = null;
+  const tried = new Set<string>();
   let lastStatus = 500;
   let lastErrBody = "";
   let lastRetryAfter: string | null = null;
@@ -287,6 +296,7 @@ export async function proxyWithRetry(
     attempt: number,
     accept: ((email: string) => boolean) | undefined,
   ): boolean =>
+    !strict &&
     !options.profile &&
     attempt < maxRetries - 1 &&
     !requestController.signal.aborted &&
@@ -300,9 +310,17 @@ export async function proxyWithRetry(
               !ambiguousAccounts.includes(email) &&
               (!options.accountFilter || options.accountFilter(email))
           : options.accountFilter;
-      const result = options.profile
-        ? manager.getAccountByProfileId(options.profile)
-        : manager.getNextAccount(accountFilter);
+      const reused = retrySame !== null;
+      const result: AccountResult = retrySame
+        ? { account: retrySame }
+        : options.profile
+          ? manager.getAccountByProfileId(options.profile)
+          : manager.getNextAccount(
+              strict && tried.size > 0
+                ? (email: string) => !tried.has(email) && (!accountFilter || accountFilter(email))
+                : accountFilter,
+            );
+      retrySame = null;
       if (!result.account) {
         if (ambiguousAccounts.length > 0) {
           if (isDebugLevel(config.debug, "errors")) {
@@ -318,7 +336,10 @@ export async function proxyWithRetry(
         }
         return accountUnavailable(resp, result, manager.provider);
       }
-      const account = result.account;
+      const account: AvailableAccount = result.account;
+      // jeeai-v1 rotation: getNextAccount falls back to any account when the filter
+      // matches none, so it may hand back the account that just failed.
+      if (strict && !reused && tried.has(account.token.email)) break;
       // getNextAccount ignores a filter that matches no account, so it can hand
       // back an already-rejected account or one that cannot serve the model.
       if (
@@ -338,6 +359,8 @@ export async function proxyWithRetry(
         break;
       }
       manager.recordAttempt(account.token.email);
+      tried.add(account.token.email);
+      noteAttempt(resp, manager.profileIdForEmail?.(account.token.email) ?? "unknown");
       // Surface upstream account attribution to the per-request stats slot
       // (set by server.ts requireApiKey middleware). Done here so failure
       // paths and abandoned requests still get an account label, not just
@@ -355,6 +378,7 @@ export async function proxyWithRetry(
         if (requestController.signal.aborted) return;
         tagStatsFailure(resp, "network", manager.provider);
         manager.recordFailure(account.token.email, "network", err.message);
+        lastFailure = "network";
         if (isDebugLevel(config.debug, "errors")) {
           console.error(
             `${tag} attempt ${attempt + 1} network failure: ${err.message}`,
@@ -366,9 +390,11 @@ export async function proxyWithRetry(
             requestController.signal,
           );
           if (!shouldContinue) return;
+          if (strict) retrySame = account;
           continue;
         }
         if (deferToNextComboMember(resp, 502, "network")) return;
+        noteRequestError(resp, "network");
         resp.status(502).json({ error: { message: "Upstream network error" } });
         return;
       }
@@ -439,7 +465,8 @@ export async function proxyWithRetry(
         if (!ambiguousAccounts.includes(account.token.email)) {
           ambiguousAccounts.push(account.token.email);
         }
-        if (ambiguousAccounts.length >= 2 || attempt >= maxRetries - 1) {
+        // jeeai-v1: likely tied to the request itself, so no rotation and no cooldown.
+        if (strict || ambiguousAccounts.length >= 2 || attempt >= maxRetries - 1) {
           if (isDebugLevel(config.debug, "errors")) {
             console.error(
               `${tag} ambiguous Google 429 on ${ambiguousAccounts.length} account(s) (${ambiguousAccounts.join(", ")}): rejecting request without account cooldown`,
@@ -466,6 +493,13 @@ export async function proxyWithRetry(
           refreshedAccounts.add(account.token.email);
           const refreshed = await manager.refreshAccount(account.token.email);
           if (refreshed) {
+            // jeeai-v1: the call after the refresh counts, on the same account.
+            if (strict) {
+              if (attempt >= maxRetries - 1) break;
+              retrySame = manager.getAccountByProfileId(manager.profileIdForEmail(account.token.email)).account ?? null;
+              if (!retrySame) break;
+              continue;
+            }
             attempt--;
             continue;
           }
@@ -505,6 +539,31 @@ export async function proxyWithRetry(
         // what got this one flagged; trying them only risks their suspension too.
         if (tosViolation) {
           manager.suspendProvider(account.token.email, Date.now() + MAX_RESET_HINT_MS);
+          lastFailure = "tos_violation";
+          break;
+        }
+        if (strict) {
+          if (lastStatus === 403) break;
+          // Quota 429: one rotation, never back to an account already called.
+          if (lastStatus === 429) {
+            if (
+              !options.profile &&
+              attempt < maxRetries - 1 &&
+              !requestController.signal.aborted &&
+              manager.hasAvailableAccount((e) => !tried.has(e) && (!accountFilter || accountFilter(e))) &&
+              manager.getAllAccounts().some((a) => !tried.has(a.token.email) && (!accountFilter || accountFilter(a.token.email)))
+            ) {
+              continue;
+            }
+            break;
+          }
+          // 5xx: one retry on the same account.
+          if (attempt < maxRetries - 1) {
+            const shouldContinue = await waitForRetry(1000, requestController.signal);
+            if (!shouldContinue) return;
+            retrySame = account;
+            continue;
+          }
           break;
         }
         // 403 is not retried on the same account, but the account is now paused:
@@ -543,6 +602,7 @@ export async function proxyWithRetry(
 
   // Forward upstream Retry-After verbatim — most useful on 429.
   if (lastRetryAfter) resp.setHeader("Retry-After", lastRetryAfter);
+  noteRequestError(resp, lastFailure ?? (resp.locals as any)?.stats?.failureKind ?? lastProxyRequestError ?? `upstream_${lastStatus}`);
 
   // Translate upstream error body if an adapter is provided. This prevents
   // provider-shaped errors (e.g. Anthropic JSON, Codex JSON) leaking into a

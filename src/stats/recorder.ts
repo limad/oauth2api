@@ -1,5 +1,6 @@
 import { ProviderId } from "../auth/types";
 import { UsageData } from "../accounts/manager";
+import { noteServedModel } from "../utils/request-policy";
 import { StatsAppender, replayStatsEvents, statsFilePath } from "./storage";
 
 /**
@@ -27,6 +28,8 @@ export interface StatsEvent {
   combo?: string;
   /** Combo members skipped before the one that served (or failed last). */
   comboTried?: { model: string; status: number; kind: string }[];
+  /** Run id given by the client (`X-JeeAi-Run-Id`), to match its runs with these stats. */
+  runId?: string;
 }
 
 interface BaseBucket {
@@ -249,6 +252,8 @@ export function tagStatsModel(
   model: string,
   provider: ProviderId,
 ): void {
+  // The model sent upstream (alias resolved, combo member): told to the client too.
+  if (typeof (res as any).setHeader === "function") noteServedModel(res as any, model);
   if (!res.locals.stats) return;
   res.locals.stats.model = model;
   res.locals.stats.provider = provider;
