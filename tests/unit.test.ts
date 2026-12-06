@@ -323,7 +323,9 @@ test("proxyWithRetry does not write terminal error after client disconnects", as
       upstream: async () => {
         // Client disconnects right as the upstream resolves; the catch in
         // upstream.text() path may swallow read errors, but the terminal
-        // error response must NOT be written either way.
+        // error response must NOT be written either way. Telemetry headers set
+        // before the upstream call (account id) are not counted.
+        writes = 0;
         resp.emit("close");
         return new Response("server boom", {
           status: 500,

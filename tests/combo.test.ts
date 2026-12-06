@@ -268,7 +268,8 @@ test("combo: a model that is not a combo goes straight to the handler", async ()
   await withHarness({ m1: ok, m2: ok, m3: ok }, async (h) => {
     const r = await post(h.url, { model: "m2" });
     assert.equal(r.status, 200);
-    assert.equal(r.headers.get(SERVED_MODEL_HEADER), null);
+    // Since jeeai-v1 every request tells the model it sent upstream, combo or not.
+    assert.equal(r.headers.get(SERVED_MODEL_HEADER), "m2");
     assert.deepEqual(await r.json(), { model: "m2", answer: "served" });
     assert.equal(h.stats[0].combo, undefined);
   });

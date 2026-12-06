@@ -579,7 +579,8 @@ export class AccountManager {
     saveToken(this.authDir, token);
   }
 
-  private profileIdForEmail(email: string): string {
+  /** Stable pseudonymous id of an account: the `x-oauth2api-profile` value, also sent as X-Oauth2Api-Account-Id. */
+  profileIdForEmail(email: string): string {
     return `${this.provider}:${createHash("sha1")
       .update(`${this.provider}:${email}`)
       .digest("hex")}`;
