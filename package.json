@@ -1,6 +1,6 @@
 {
   "name": "oauth2api",
-  "version": "0.9.54",
+  "version": "0.9.55",
   "private": true,
   "description": "OAuth-to-API proxy fork for the Jeedom ai_proxy plugin",
   "main": "dist/index.js",
